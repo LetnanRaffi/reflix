@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="470dp"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="16dp"
         android:layout_marginBottom="12dp"
         app:cardBackgroundColor="@color/bg_surface"
         app:cardCornerRadius="16dp"

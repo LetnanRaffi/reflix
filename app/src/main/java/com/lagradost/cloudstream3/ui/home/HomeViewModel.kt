@@ -8,6 +8,8 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.AnimeSearchResponse
+import com.lagradost.cloudstream3.MovieSearchResponse
+import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
@@ -71,7 +73,7 @@ class HomeViewModel : ViewModel() {
         private const val RESUME_WATCHING_TITLE = "Lanjutkan Menonton"
         private const val TOP_10_INTL_TITLE = "Top 10 Internasional Hari Ini"
         private const val TOP_10_INDO_TITLE = "Top 10 Film Indonesia Hari Ini"
-        private const val MIN_COMBINED_CATEGORY_ROWS = 10
+        private const val MIN_COMBINED_CATEGORY_ROWS = 15
         private const val HERO_BANNER_LIMIT = 7
 
         private val INDO_KEYWORDS = listOf(
@@ -147,6 +149,7 @@ class HomeViewModel : ViewModel() {
         val url: String,
         val apiName: String,
         val type: TvType?,
+        val year: Int?,
         val origin: SeedOrigin,
         val genres: Set<HomeFilterChip>,
         val tags: List<String>,
@@ -161,6 +164,8 @@ class HomeViewModel : ViewModel() {
         val apiTypes: Set<TvType>,
         val isFromSearch: Boolean = false,
         val isFromIndoSearch: Boolean = false,
+        val sourcePage: Int = 1,
+        val isFromMainPage: Boolean = false,
     )
 
     fun deleteBookmarks(list: List<SearchResponse>) {
@@ -353,6 +358,8 @@ class HomeViewModel : ViewModel() {
                     url = sr.url,
                     apiName = sr.apiName,
                     type = resolvedType,
+                    year = responseYear(sr) ?: Regex("\\b((?:19|20)\\d{2})\\b")
+                        .find("${sr.name} ${plot.orEmpty()}")?.groupValues?.getOrNull(1)?.toIntOrNull(),
                     origin = origin,
                     genres = detectedGenres,
                     tags = tags.map { it.lowercase() }
@@ -827,7 +834,8 @@ class HomeViewModel : ViewModel() {
                                 apiName = api.name,
                                 apiMainUrl = api.mainUrl,
                                 apiLang = api.lang,
-                                apiTypes = api.supportedTypes
+                                apiTypes = api.supportedTypes,
+                                isFromMainPage = true
                             )
                         )
                     }
@@ -894,6 +902,31 @@ class HomeViewModel : ViewModel() {
             .replace(Regex("[^a-z0-9]"), "")
     }
 
+    private fun responseYear(response: SearchResponse): Int? = when (response) {
+        is MovieSearchResponse -> response.year
+        is TvSeriesSearchResponse -> response.year
+        is AnimeSearchResponse -> response.year
+        else -> null
+    }
+
+    private fun inferredYear(item: IndexedItem): Int? {
+        responseYear(item.response)?.let { return it }
+        val text = "${item.response.name} ${item.categoryName} ${item.response.url}"
+        Regex("\\b((?:19|20)\\d{2})\\b").find(text)?.groupValues?.getOrNull(1)
+            ?.toIntOrNull()?.let { return it }
+        // A missing year on a provider's primary homepage is intentionally
+        // treated as a current catalogue item; search/category results remain
+        // conservative and receive the neutral 2022 bucket.
+        return if (item.isFromMainPage && item.sourcePage == 1) 2025 else 2022
+    }
+
+    private fun normalizedKey(item: IndexedItem): String =
+        normalizeTitle(item.response.name).ifEmpty { item.response.url.lowercase() }
+
+    private fun isAnimeType(response: SearchResponse): Boolean =
+        response.type == TvType.Anime || response.type == TvType.AnimeMovie || response.type == TvType.OVA ||
+            response is AnimeSearchResponse
+
     private fun interleaveByApi(items: List<IndexedItem>): List<IndexedItem> {
         if (items.isEmpty()) return emptyList()
         val buckets = items.groupBy { it.apiName }.values.map { it.toMutableList() }
@@ -932,11 +965,76 @@ class HomeViewModel : ViewModel() {
                     .thenBy { completionByProvider[it.apiName] ?: 0 }) ?: candidates.first()
             }
         return bestByTitle.values
-            .sortedWith(compareByDescending<IndexedItem> { it.response.score?.toFloat(10) ?: 0f }
-                .thenByDescending { !it.response.posterUrl.isNullOrBlank() })
             .take(limit)
             .map { it.response }
     }
+
+    private fun completedHistoryKeys(): Set<String> {
+        val keys = resumeWatchingItems.mapNotNullTo(mutableSetOf()) { resume ->
+            val progress = resume.watchPos?.let { pos ->
+                if (pos.duration > 0) pos.position.toDouble() / pos.duration else 0.0
+            } ?: 0.0
+            if (progress > .90) normalizeTitle(resume.name) else null
+        }
+        getAllBookmarkedData().forEach { bookmarked ->
+            if (bookmarked.id != null && getResultWatchState(bookmarked.id!!) == WatchType.COMPLETED) {
+                keys += normalizeTitle(bookmarked.name)
+            }
+        }
+        return keys
+    }
+
+    private fun effectiveYear(item: IndexedItem): Int = inferredYear(item) ?: 2022
+
+    private fun isHomeEligible(item: IndexedItem, completed: Set<String>, minimumYear: Int = 2000): Boolean {
+        if (normalizedKey(item) in completed) return false
+        return effectiveYear(item) >= minimumYear
+    }
+
+    private fun genreTokens(item: IndexedItem): Set<String> {
+        val text = "${item.categoryName} ${item.response.name} ${item.response.url}".lowercase()
+        return buildSet {
+            if (containsAnyKeyword(text, HORROR_KEYWORDS)) add("horror")
+            if (containsAnyKeyword(text, COMEDY_KEYWORDS)) add("comedy")
+            if (containsAnyKeyword(text, ROMANCE_KEYWORDS)) add("romance")
+            if (containsAnyKeyword(text, ACTION_KEYWORDS)) add("action")
+            if (containsAnyKeyword(text, DRAMA_KEYWORDS)) add("drama")
+            if (containsAnyKeyword(text, THRILLER_KEYWORDS)) add("thriller")
+            if (containsAnyKeyword(text, SCIFI_FANTASY_KEYWORDS)) add("fantasy")
+            if (item.response.type == TvType.AsianDrama) add("asian")
+        }
+    }
+
+    private fun bayesianRating(item: IndexedItem, pool: List<IndexedItem>): Float {
+        val rawRating = item.response.score?.toFloat(10)?.takeIf { it > 0f } ?: 6.5f
+        val key = normalizedKey(item)
+        val providerCount = pool.filter { normalizedKey(it) == key }.map { it.apiName }.distinct().size
+        val bookmarked = getAllBookmarkedData().firstOrNull { normalizeTitle(it.name) == key }
+        val metadataComplete = bookmarked?.plot.orEmpty().length >= 80 && !bookmarked?.tags.isNullOrEmpty()
+        val effectiveVotes = 5.0 +
+            (if (item.isFromMainPage || containsAnyKeyword(item.categoryName, TRENDING_KEYWORDS)) 10.0 else 0.0) +
+            (if (metadataComplete) 8.0 else 0.0) +
+            (if (providerCount > 1) 12.0 else 0.0)
+        return ((effectiveVotes / (effectiveVotes + 40.0)) * rawRating +
+            (40.0 / (effectiveVotes + 40.0)) * 6.5).toFloat()
+    }
+
+    private fun recencyBoost(year: Int): Float = when (year) {
+        in 2025..2026 -> 1.35f
+        in 2023..2024 -> 1.15f
+        in 2010..2022 -> 1.0f
+        in 2000..2009 -> 0.85f
+        else -> 0f
+    }
+
+    private fun rankingScore(item: IndexedItem, pool: List<IndexedItem>): Float {
+        val year = effectiveYear(item)
+        if (year < 2000) return 0f
+        return bayesianRating(item, pool) * recencyBoost(year)
+    }
+
+    private fun ranked(items: List<IndexedItem>, pool: List<IndexedItem>): List<IndexedItem> =
+        items.sortedByDescending { rankingScore(it, pool) }
 
     private fun containsAnyKeyword(text: String, keywords: List<String>): Boolean {
         val lower = text.lowercase()
@@ -1025,27 +1123,34 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun buildTop10International(pool: List<IndexedItem>): List<SearchResponse> {
-        val candidates = pool.filter { !isAnimeItem(it) && !isIndonesianFilmItem(it) }
-            .ifEmpty { pool.filter { !isAnimeItem(it) } }
-        val sorted = candidates.sortedWith(
-            compareByDescending<IndexedItem> { it.response.score?.toFloat(10) ?: 0f }
-                .thenByDescending { containsAnyKeyword(it.categoryName, TRENDING_KEYWORDS) }
-        )
-        return deduplicateResponses(interleaveByApi(sorted.take(60)) + sorted, limit = 10)
+        val completed = completedHistoryKeys()
+        val candidates = pool.filter {
+            isHomeEligible(it, completed) && !isAnimeItem(it) && !isIndonesianFilmItem(it) && effectiveYear(it) >= 2024
+        }.ifEmpty {
+            pool.filter {
+                isHomeEligible(it, completed) && !isAnimeItem(it) && !isIndonesianFilmItem(it) && effectiveYear(it) >= 2023
+            }
+        }
+        return deduplicateResponses(ranked(candidates, pool), limit = 10)
     }
 
     private fun buildTop10Indonesian(pool: List<IndexedItem>): List<SearchResponse> {
-        val indoItems = pool.filter { isIndonesianFilmItem(it) }
-        val sorted = indoItems.sortedWith(
-            compareByDescending<IndexedItem> { it.response.score?.toFloat(10) ?: 0f }
-                .thenByDescending { !it.isFromIndoSearch }
-        )
-        return deduplicateResponses(interleaveByApi(sorted), limit = 10)
+        val completed = completedHistoryKeys()
+        val candidates = pool.filter {
+            isHomeEligible(it, completed) && !isAnimeItem(it) && isIndonesianFilmItem(it) && effectiveYear(it) >= 2024
+        }.ifEmpty {
+            pool.filter {
+                isHomeEligible(it, completed) && !isAnimeItem(it) && isIndonesianFilmItem(it) && effectiveYear(it) >= 2023
+            }
+        }
+        return deduplicateResponses(ranked(candidates, pool), limit = 10)
     }
 
     private fun scoreSeedMatches(seed: SeedProfile, pool: List<IndexedItem>): List<IndexedItem> {
         val seedNorm = normalizeTitle(seed.title)
-        return pool.mapNotNull { item ->
+        val seedGenres = seed.genres.mapTo(mutableSetOf()) { it.label.lowercase() } + seed.tags.toSet()
+        val seedApiLang = getApiFromNameNull(seed.apiName)?.lang
+        val strict = pool.mapNotNull { item ->
             val itemNorm = normalizeTitle(item.response.name)
             if (itemNorm.isNotEmpty() && itemNorm == seedNorm) return@mapNotNull null
 
@@ -1054,42 +1159,40 @@ class HomeViewModel : ViewModel() {
             if (seed.origin == SeedOrigin.ANIME && !itemIsAnime) return@mapNotNull null
             if (seed.origin != SeedOrigin.ANIME && itemIsAnime) return@mapNotNull null
 
-            var weight = 0
-            when (seed.origin) {
-                SeedOrigin.ANIME -> weight += 4
-                SeedOrigin.INDONESIA -> {
-                    if (isIndonesianFilmItem(item)) weight += 6
-                    else return@mapNotNull null
-                }
-                SeedOrigin.KOREAN_ASIAN -> {
-                    val isAsian = item.response.type == TvType.AsianDrama ||
-                        containsAnyKeyword("${item.apiName} ${item.categoryName} ${item.response.name}", ASIAN_DRAMA_KEYWORDS)
-                    if (isAsian) weight += 6 else weight += 1
-                }
-                SeedOrigin.GENERAL -> {
-                    if (!isIndonesianFilmItem(item)) weight += 2
-                }
+            val candidateGenres = genreTokens(item) + item.categoryName.lowercase()
+                .split(Regex("[^a-z]+"))
+                .filter { it.length >= 4 }
+            val intersection = seedGenres.intersect(candidateGenres.toSet())
+            val union = seedGenres.union(candidateGenres.toSet())
+            val jaccard = if (union.isEmpty()) 0f else intersection.size.toFloat() / union.size
+            val typeMatch = when {
+                seed.type == null -> .4f
+                seed.type == item.response.type -> 1f
+                isMovieItem(item) == (seed.type == TvType.Movie || seed.type == TvType.AnimeMovie) -> .65f
+                else -> .4f
             }
-
-            if (seed.type != null && item.response.type == seed.type) {
-                weight += 3
-            }
-
-            val itemText = "${item.categoryName} ${item.response.name} ${item.response.url}".lowercase()
-            seed.genres.forEach { g ->
-                if (matchesFilter(item, g)) weight += 5
-            }
-            seed.tags.forEach { tag ->
-                if (tag.length >= 3 && itemText.contains(tag)) weight += 3
-            }
-
-            val minRequired = if (seed.genres.isNotEmpty() && seed.origin == SeedOrigin.GENERAL) 5 else 4
-            if (weight < minRequired) return@mapNotNull null
-
-            item to (weight + (item.response.score?.toFloat(10) ?: 0f))
+            val regionMatch = if (seedApiLang != null && seedApiLang == item.apiLang) 1f else .3f
+            val candidateYear = effectiveYear(item)
+            if (seed.year != null && seed.year >= 2010 && candidateYear < 2014) return@mapNotNull null
+            if (seed.year != null && seedGenres.isNotEmpty() && intersection.isEmpty()) return@mapNotNull null
+            val era = seed.year?.let { 1f / (1f + kotlin.math.abs(it - candidateYear) * .15f) } ?: .5f
+            val quality = (bayesianRating(item, pool) / 10f) +
+                if (candidateYear in 2024..2026) .15f else 0f
+            val similarity = jaccard * .40f + typeMatch * .15f + regionMatch * .15f +
+                era * .15f + quality * .15f
+            if (similarity < .25f) return@mapNotNull null
+            item to similarity
         }
-            .sortedByDescending { it.second }
-            .map { it.first }
+        if (strict.isNotEmpty()) return strict.sortedByDescending { it.second }.map { it.first }
+
+        // Sparse providers get a conservative fallback using region, type and
+        // nearest modern year rather than unrelated genre matches.
+        return pool.map { item ->
+            val type = if (seed.type != null && seed.type == item.response.type) .15f else 0f
+            val region = if (seedApiLang != null && seedApiLang == item.apiLang) .15f else 0f
+            val year = seed.year?.let { 1f / (1f + kotlin.math.abs(it - effectiveYear(item)) * .15f) } ?: 0f
+            item to (type + region + year + rankingScore(item, pool) / 100f)
+        }.sortedByDescending { it.second }.map { it.first }
     }
 
     private fun buildBecauseYouWatchedRows(pool: List<IndexedItem>): List<Pair<String, List<SearchResponse>>> {
@@ -1129,30 +1232,49 @@ class HomeViewModel : ViewModel() {
 
     private fun buildCombinedHomepageRows(pool: List<IndexedItem>): LinkedHashMap<String, ExpandableHomepageList> {
         val orderedMap = LinkedHashMap<String, ExpandableHomepageList>()
+        val seenNormalizedKeys = mutableSetOf<String>()
 
         fun addRow(title: String, items: List<SearchResponse>) {
-            if (items.isNotEmpty() && !orderedMap.containsKey(title)) {
+            val uniqueItems = items.filter { response ->
+                val key = normalizeTitle(response.name).ifEmpty { response.url.lowercase() }
+                key.isNotBlank() && seenNormalizedKeys.add(key)
+            }
+            if (uniqueItems.isNotEmpty() && !orderedMap.containsKey(title)) {
                 orderedMap[title] = ExpandableHomepageList(
-                    HomePageList(title, items, isHorizontalImages = false),
+                    HomePageList(title, uniqueItems, isHorizontalImages = false),
                     currentPage = 1,
                     hasNext = false
                 )
             }
         }
 
-        // Baris 1: Lanjutkan Menonton milik profil aktif
-        if (resumeWatchingItems.isNotEmpty()) {
-            addRow(RESUME_WATCHING_TITLE, resumeWatchingItems)
+        // Baris 1: Lanjutkan Menonton milik profil aktif, excluding completed items.
+        val completed = completedHistoryKeys()
+        val resumeForHome = resumeWatchingItems.filter { resume ->
+            val progress = resume.watchPos?.let { pos ->
+                if (pos.duration > 0) pos.position.toDouble() / pos.duration else 0.0
+            } ?: 0.0
+            progress >= .05 && progress <= .90 && normalizeTitle(resume.name) !in completed
+        }
+        if (resumeForHome.isNotEmpty()) {
+            addRow(RESUME_WATCHING_TITLE, resumeForHome)
         }
 
         if (pool.isEmpty()) return orderedMap
 
-        // Baris 2: "Karena kamu menonton [Judul]" (hanya tampil jika ada riwayat/seed profil aktif)
-        buildBecauseYouWatchedRows(pool).forEach { (title, items) ->
+        val eligiblePool = pool.filter { isHomeEligible(it, completed) }
+
+        // The two ranked Top 10 rows reserve their titles before personalized
+        // rows, preventing cross-row duplicates.
+        addRow(TOP_10_INTL_TITLE, buildTop10International(eligiblePool))
+        addRow(TOP_10_INDO_TITLE, buildTop10Indonesian(eligiblePool))
+
+        // "Karena kamu menonton" is hidden during cold start.
+        buildBecauseYouWatchedRows(eligiblePool).forEach { (title, items) ->
             addRow(title, items)
         }
 
-        val interleaved = interleaveByApi(pool)
+        val interleaved = interleaveByApi(eligiblePool)
         val bookmarkedUrls = getAllBookmarkedData().map { it.url }.toSet()
         val affinitySorted = interleaved.sortedByDescending { profileAffinity(it, bookmarkedUrls) }
 
@@ -1181,15 +1303,8 @@ class HomeViewModel : ViewModel() {
 
         // The remaining 20% is deliberately cross-genre and rating-gated.
         addRow("Coba Sesuatu yang Baru", deduplicateResponses(
-            interleaved.filter { (it.response.score?.toFloat(10) ?: 0f) >= 8.0f }
-                .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }, 20
+            ranked(interleaved.filter { bayesianRating(it, eligiblePool) >= 8.0f }, eligiblePool), 20
         ))
-
-        // Top 10 Internasional Hari Ini (non-anime, non-Indo)
-        addRow(TOP_10_INTL_TITLE, buildTop10International(pool))
-
-        // Top 10 Film Indonesia Hari Ini (khusus film/series Indonesia non-anime)
-        addRow(TOP_10_INDO_TITLE, buildTop10Indonesian(pool))
 
         // Minimal 10 baris kategori gabungan yang bervariasi
         val categorySpecs = listOf<Pair<String, (IndexedItem) -> Boolean>>(
@@ -1225,10 +1340,9 @@ class HomeViewModel : ViewModel() {
         var categoryRowCount = 0
         for ((title, predicate) in categorySpecs) {
             val matched = if (title == "Rekomendasi Rating Tertinggi") {
-                interleaved.filter(predicate)
-                    .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }
+                ranked(interleaved.filter(predicate), eligiblePool)
             } else {
-                interleaved.filter(predicate)
+                ranked(interleaved.filter(predicate), eligiblePool)
             }
             val list = deduplicateResponses(matched, limit = 24)
             if (list.isNotEmpty()) {
@@ -1238,7 +1352,7 @@ class HomeViewModel : ViewModel() {
         }
 
         // Tambah kategori mentah dari sumber non-anime bila masih perlu variasi
-        val groupedByCategory = pool.filterNot { isAnimeItem(it) }.groupBy { it.categoryName.trim() }
+        val groupedByCategory = eligiblePool.filterNot { isAnimeItem(it) }.groupBy { it.categoryName.trim() }
         for ((catName, items) in groupedByCategory) {
             if (catName.isBlank() || orderedMap.containsKey(catName)) continue
             val deduped = deduplicateResponses(interleaveByApi(items), limit = 20)
@@ -1262,7 +1376,12 @@ class HomeViewModel : ViewModel() {
                 "Favorit Penonton",
                 "Sorotan Minggu Ini",
                 "Jelajahi Lebih Banyak",
-                "Pilihan Reflix"
+                "Pilihan Reflix",
+                "Film Modern Pilihan",
+                "Serial Terbaru",
+                "Koleksi Rating Tinggi",
+                "Pilihan Malam Ini",
+                "Eksplorasi Genre"
             )
             val chunkSize = maxOf(6, minOf(18, nonAnimeInterleaved.size / 3))
             var offset = 0
@@ -1285,9 +1404,11 @@ class HomeViewModel : ViewModel() {
         activeFilters: Set<HomeFilterChip>,
         pool: List<IndexedItem>
     ): List<IndexedItem> {
+        val completed = completedHistoryKeys()
+        val eligiblePool = pool.filter { isHomeEligible(it, completed) }
         val excludeAnime = activeFilters.contains(HomeFilterChip.INDONESIA) &&
             !activeFilters.contains(HomeFilterChip.ANIME)
-        val safePool = if (excludeAnime) pool.filterNot { isAnimeItem(it) } else pool
+        val safePool = if (excludeAnime) eligiblePool.filterNot { isAnimeItem(it) } else eligiblePool
 
         val strictMatches = safePool.filter { item ->
             activeFilters.all { chip -> matchesFilter(item, chip) }
@@ -1404,32 +1525,35 @@ class HomeViewModel : ViewModel() {
             expandable[name]?.list?.list.orEmpty().filterNot { it.url.startsWith("loading://") }
         }
         val fromPool = getActiveIndexedPool()
-            .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }
+            .filter { isHomeEligible(it, completedHistoryKeys()) }
+            .let { ranked(it, it) }
             .map { it.response }
         return (fromRows + fromPool).distinctBy { it.url }.take(limit)
     }
 
     private fun updateDynamicHeroBanner() {
         val activeFilters = _selectedFilters.value.orEmpty()
-        val pool = getActiveIndexedPool()
+        val rawPool = getActiveIndexedPool()
+        val completed = completedHistoryKeys()
+        val eligiblePool = rawPool.filter { isHomeEligible(it, completed) }
+        val recentHeroPool = eligiblePool.filter {
+            !it.response.posterUrl.isNullOrBlank() && effectiveYear(it) >= 2025
+        }.ifEmpty {
+            eligiblePool.filter { !it.response.posterUrl.isNullOrBlank() && effectiveYear(it) >= 2024 }
+        }
+        val pool = recentHeroPool
         if (pool.isEmpty()) return
 
         val heroCandidates: List<SearchResponse> = if (activeFilters.isNotEmpty()) {
             val filtered = getFilteredCandidates(activeFilters, pool)
-                .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }
-            deduplicateResponses(interleaveByApi(filtered.take(30)) + filtered, limit = HERO_BANNER_LIMIT)
+            deduplicateResponses(ranked(filtered, pool), limit = HERO_BANNER_LIMIT)
         } else {
             val seedPicks = activeSeedProfiles.firstOrNull()?.let { seed ->
                 scoreSeedMatches(seed, pool).take(12)
             }.orEmpty()
-            val popularPicks = interleaveByApi(
-                pool.filterNot { isAnimeItem(it) }.ifEmpty { pool }
-            ).sortedByDescending {
-                (it.response.score?.toFloat(10) ?: 0f) +
-                    if (containsAnyKeyword(it.categoryName, TRENDING_KEYWORDS + LATEST_KEYWORDS)) 1.5f else 0f
-            }
+            val popularPicks = ranked(pool, pool)
             val combined = seedPicks.take(4) + popularPicks
-            deduplicateResponses(combined, limit = HERO_BANNER_LIMIT)
+            deduplicateResponses(combined.distinctBy { normalizedKey(it) }, limit = HERO_BANNER_LIMIT)
         }
 
         if (heroCandidates.isEmpty()) return
@@ -1818,7 +1942,9 @@ class HomeViewModel : ViewModel() {
                                             apiName = api.name,
                                             apiMainUrl = api.mainUrl,
                                             apiLang = api.lang,
-                                            apiTypes = api.supportedTypes
+                                            apiTypes = api.supportedTypes,
+                                            sourcePage = page,
+                                            isFromMainPage = true
                                         )
                                     )
                                 }
