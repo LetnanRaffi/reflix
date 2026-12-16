@@ -73,6 +73,15 @@
                 android:paddingHorizontal="16dp"
                 android:paddingBottom="18dp">
 
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/my_reflix_profile_avatar"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="10dp"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/monke_benene"
+                    app:shapeAppearanceOverlay="@style/MyReflixAvatarShape" />
+
                 <LinearLayout
                     android:id="@+id/my_reflix_profile_switcher"
                     android:layout_width="0dp"
@@ -116,6 +125,44 @@
             </LinearLayout>
 
             <!-- Downloads shortcut -->
+            <LinearLayout
+                android:id="@+id/my_reflix_my_list_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="16dp"
+                    android:paddingBottom="10dp"
+                    android:text="@string/my_list"
+                    android:textColor="#FFFFFF"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/my_reflix_my_list_recycler"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:minHeight="1dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp"
+                    app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+
+                <TextView
+                    android:id="@+id/my_reflix_empty_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="16dp"
+                    android:paddingBottom="4dp"
+                    android:text="Belum ada film di My List"
+                    android:textColor="#888888"
+                    android:visibility="gone" />
+            </LinearLayout>
+
             <androidx.cardview.widget.CardView
                 android:id="@+id/my_reflix_downloads_card"
                 android:layout_width="match_parent"
@@ -195,7 +242,22 @@
                     tools:listitem="@layout/item_my_reflix_continue_watching" />
             </LinearLayout>
 
-            <!-- My List -->
+            <com.google.android.material.tabs.TabLayout
+                android:id="@+id/library_tab_layout"
+                style="@style/Theme.Widget.Tabs"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="24dp"
+                android:background="#000000"
+                app:tabGravity="center"
+                app:tabIndicatorColor="#E50914"
+                app:tabIndicatorGravity="bottom"
+                app:tabMode="scrollable"
+                app:tabSelectedTextColor="#FFFFFF"
+                app:tabTextAppearance="@style/TabNoCaps"
+                app:tabTextColor="#888888" />
+
+            <!-- Pustaka Saya -->
             <androidx.cardview.widget.CardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -216,12 +278,12 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:paddingHorizontal="16dp"
-                        android:text="@string/my_list" />
+                        android:text="Pustaka Saya" />
 
                     <androidx.viewpager2.widget.ViewPager2
                         android:id="@+id/viewpager"
                         android:layout_width="match_parent"
-                        android:layout_height="420dp"
+                        android:layout_height="wrap_content"
                         android:clipToPadding="false"
                         tools:listitem="@layout/library_viewpager_page" />
                 </LinearLayout>
@@ -236,6 +298,16 @@
                 android:gravity="center"
                 android:visibility="gone"
                 tools:visibility="visible" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/library_empty_explore"
+                style="@style/WhiteButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:text="Jelajahi Beranda"
+                android:textAllCaps="false"
+                android:visibility="gone" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
@@ -303,21 +375,5 @@
             app:icon="@drawable/ic_baseline_sort_24"
             tools:ignore="ContentDescription" />
     </FrameLayout>
-
-    <com.google.android.material.tabs.TabLayout
-        android:id="@+id/library_tab_layout"
-        style="@style/Theme.Widget.Tabs"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_gravity="bottom"
-        android:background="#000000"
-        android:focusable="true"
-        app:tabGravity="center"
-        app:tabIndicatorColor="?attr/white"
-        app:tabIndicatorGravity="bottom"
-        app:tabMode="scrollable"
-        app:tabSelectedTextColor="#FFFFFF"
-        app:tabTextAppearance="@style/TabNoCaps"
-        app:tabTextColor="#888888" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

@@ -3,12 +3,12 @@ package com.lagradost.cloudstream3.ui.search
 import android.widget.Toast
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.CommonActivity.showToast
-import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.ui.download.DOWNLOAD_ACTION_PLAY_FILE
 import com.lagradost.cloudstream3.ui.download.DownloadButtonSetup.handleDownloadClick
 import com.lagradost.cloudstream3.ui.download.DownloadClickEvent
 import com.lagradost.cloudstream3.ui.result.START_ACTION_LOAD_EP
+import com.lagradost.cloudstream3.ui.home.QuickInfoBottomSheet
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects
@@ -56,9 +56,18 @@ object SearchHelper {
             }
 
             SEARCH_ACTION_SHOW_METADATA -> {
-                (activity as? MainActivity?)?.apply {
-                    loadPopup(callback.card)
-                } ?: kotlin.run {
+                val host = callback.view.context?.let { context ->
+                    var current: android.content.Context? = context
+                    while (current is android.content.ContextWrapper) {
+                        if (current is androidx.fragment.app.FragmentActivity) return@let current
+                        current = current.baseContext
+                    }
+                    null
+                }
+                if (host != null) {
+                    QuickInfoBottomSheet.newInstance(callback.card)
+                        .show(host.supportFragmentManager, QuickInfoBottomSheet.TAG)
+                } else {
                     showToast(callback.card.name, Toast.LENGTH_SHORT)
                 }
             }

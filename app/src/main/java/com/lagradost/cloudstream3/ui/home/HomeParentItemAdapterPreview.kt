@@ -158,10 +158,10 @@ class HomeParentItemAdapterPreview(
                 return@HomeChildItemAdapter
             }
 
-            (callback.view.context?.getActivity() as? MainActivity)?.loadPopup(
-                callback.card,
-                load = false
-            )
+            (callback.view.context?.getActivity() as? androidx.fragment.app.FragmentActivity)?.let { host ->
+                QuickInfoBottomSheet.newInstance(callback.card)
+                    .show(host.supportFragmentManager, QuickInfoBottomSheet.TAG)
+            }
             /*
             callback.view.context?.getActivity()?.showOptionSelectStringRes(
                 callback.view,

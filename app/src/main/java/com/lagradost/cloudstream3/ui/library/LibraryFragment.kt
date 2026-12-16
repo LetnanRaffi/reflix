@@ -45,13 +45,17 @@ import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
+import com.lagradost.cloudstream3.ui.home.QuickInfoBottomSheet
 import com.lagradost.cloudstream3.ui.search.SearchHelper.handleSearchClickCallback
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showOptionSelectStringRes
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.loadHomepageList
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
+import com.lagradost.cloudstream3.ui.home.HomeChildItemAdapter
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllBookmarkedData
+import com.lagradost.cloudstream3.utils.DataStoreHelper.getResultWatchState
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
 import com.lagradost.cloudstream3.ui.settings.Globals.isLandscape
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
@@ -107,6 +111,13 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     private val homeViewModel: HomeViewModel by activityViewModels()
 
     private var toggleRandomButton = false
+    private var myListRefreshListener: ((Boolean) -> Unit)? = null
+
+    override fun onDestroyView() {
+        myListRefreshListener?.let { MainActivity.bookmarksUpdatedEvent -= it }
+        myListRefreshListener = null
+        super.onDestroyView()
+    }
 
     override fun pickLayout(): Int? =
         if (isLayout(PHONE)) R.layout.fragment_library else R.layout.fragment_library_tv
@@ -146,6 +157,27 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
         binding: FragmentLibraryBinding,
         savedInstanceState: Bundle?
     ) {
+        val myListAdapter = HomeChildItemAdapter(
+            id = "myReflixListAdapter".hashCode(),
+            clickCallback = { callback -> handleSearchClickCallback(callback) }
+        ).apply { isHorizontal = true }
+        binding.myReflixMyListRecycler.adapter = myListAdapter
+
+        fun refreshMyList() {
+            val items = getAllBookmarkedData()
+                .filter { it.id != null && getResultWatchState(it.id!!) == WatchType.PLANTOWATCH }
+                .sortedByDescending { it.latestUpdatedTime }
+            myListAdapter.submitList(items)
+            binding.myReflixEmptyList.isVisible = items.isEmpty()
+            binding.myReflixMyListRecycler.isVisible = items.isNotEmpty()
+        }
+        refreshMyList()
+        myListRefreshListener = { refreshMyList() }
+        MainActivity.bookmarksUpdatedEvent += myListRefreshListener!!
+        binding.libraryEmptyExplore.setOnClickListener {
+            activity?.navigate(R.id.navigation_home)
+        }
+
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.librarySort.setOnClickListener(sortChangeClickListener)
 
@@ -431,10 +463,10 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
             when (searchClickCallback.action) {
                 SEARCH_ACTION_SHOW_METADATA -> {
-                    (activity as? MainActivity)?.loadPopup(
-                        searchClickCallback.card,
-                        load = false
-                    )
+                    (activity as? androidx.fragment.app.FragmentActivity)?.let { host ->
+                        QuickInfoBottomSheet.newInstance(searchClickCallback.card)
+                            .show(host.supportFragmentManager, QuickInfoBottomSheet.TAG)
+                    }
                     /*activity?.showPluginSelectionDialog(
                             syncId,
                             syncName,
@@ -484,6 +516,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
                     binding.apply {
                         emptyListTextview.isVisible = showNotice
+                        libraryEmptyExplore.isVisible = showNotice
                         if (showNotice) {
                             if (libraryViewModel.availableApiNames.size > 1) {
                                 emptyListTextview.setText(R.string.empty_library_logged_in_message)

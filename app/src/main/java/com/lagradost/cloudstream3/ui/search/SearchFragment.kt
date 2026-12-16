@@ -69,6 +69,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettin
 import com.lagradost.cloudstream3.utils.AppContextUtils.getApiSettings
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownShow
+import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
@@ -81,6 +82,7 @@ import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
+import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import java.util.Locale
 import java.util.concurrent.locks.ReentrantLock
 
@@ -111,6 +113,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     }
 
     private val searchViewModel: SearchViewModel by activityViewModels()
+    private val homeViewModel: HomeViewModel by activityViewModels()
     private var bottomSheetDialog: BottomSheetDialog? = null
 
     private val speechRecognizerLauncher =
@@ -236,6 +239,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     ) {
         reloadRepos()
         binding.apply {
+            val recommendationAdapter = SearchRecommendationAdapter { item ->
+                activity?.loadSearchResult(item)
+            }
+            searchRecommendationsRecycler.layoutManager = LinearLayoutManager(context)
+            searchRecommendationsRecycler.adapter = recommendationAdapter
+            recommendationAdapter.submitList(homeViewModel.getTopRecommendationItems())
+            searchRecommendationsContainer.isVisible = true
+            searchHistoryRecycler.isVisible = false
+            homeViewModel.loadAndCancel(null, forceReload = false)
+
+            observe(homeViewModel.page) {
+                if (mainSearch.query.isNullOrBlank()) {
+                    recommendationAdapter.submitList(homeViewModel.getTopRecommendationItems())
+                }
+            }
+
             val adapter =
                 SearchAdapter(
                     searchAutofitResults,
@@ -452,7 +471,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     }
                 }
                 binding.apply {
-                    searchHistoryRecycler.isVisible = showHistory
+                    searchRecommendationsContainer.isVisible = showHistory
+                    searchHistoryRecycler.isVisible = false
                     searchMasterRecycler.isVisible = !showHistory && isAdvancedSearch
                     searchAutofitResults.isVisible = !showHistory && !isAdvancedSearch
                     // Hide suggestions when showing history or showing search results
@@ -698,5 +718,40 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         searchViewModel.updateHistory()
+    }
+}
+
+private class SearchRecommendationAdapter(
+    private val onClick: (SearchResponse) -> Unit
+) : RecyclerView.Adapter<SearchRecommendationAdapter.Holder>() {
+    private val items = mutableListOf<SearchResponse>()
+
+    fun submitList(values: List<SearchResponse>) {
+        items.clear()
+        items.addAll(values)
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+        val view = LayoutInflater.from(parent.context)
+            .inflate(R.layout.search_recommendation_item, parent, false)
+        return Holder(view)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: Holder, position: Int) {
+        holder.bind(items[position], onClick)
+    }
+
+    class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        fun bind(item: SearchResponse, onClick: (SearchResponse) -> Unit) {
+            itemView.findViewById<TextView>(R.id.recommendation_title).text = item.name
+            itemView.findViewById<ImageView>(R.id.recommendation_poster)
+                .loadImage(item.posterUrl, item.posterHeaders)
+            itemView.setOnClickListener { onClick(item) }
+            itemView.findViewById<ImageView>(R.id.recommendation_play)
+                .setOnClickListener { onClick(item) }
+        }
     }
 }

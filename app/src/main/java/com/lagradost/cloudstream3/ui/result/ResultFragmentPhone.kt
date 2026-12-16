@@ -939,6 +939,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultNoEpisodes.setText(d.noEpisodesFoundText)
                     resultTitle.setText(d.titleText)
                     resultMetaSite.setText(d.apiName)
+                    resultProviderBadge.text = d.apiName
+                    resultProviderBadge.isVisible = d.apiName.isNotBlank()
                     resultMetaType.setText(d.typeText)
                     resultMetaYear.setText(d.yearText)
                     resultMetaDuration.setText(d.durationText)
@@ -982,7 +984,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             isExpanded = !isExpanded
                             maxLines = if (isExpanded) {
                                 Integer.MAX_VALUE
-                            } else 10
+                            } else 4
                         }
                     }
 
@@ -1039,6 +1041,26 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                                 logError(e)
                             }
                         }
+                        resultBinding?.resultProviderBadge?.apply {
+                            text = d.apiName
+                            isVisible = d.apiName.isNotBlank()
+                        }
+                        resultBinding?.resultShareButton?.setOnClickListener {
+                            resultShare.performClick()
+                        }
+                        resultBinding?.resultWebButton?.setOnClickListener {
+                            resultOpenInBrowser.performClick()
+                        }
+                        resultBinding?.resultStatusButton?.setOnClickListener {
+                            resultBookmarkFab.performClick()
+                        }
+                        resultBinding?.resultMyListButton?.setOnClickListener {
+                            val current = viewModel.watchStatus.value ?: WatchType.NONE
+                            viewModel.updateWatchStatus(
+                                if (current == WatchType.PLANTOWATCH) WatchType.NONE else WatchType.PLANTOWATCH,
+                                context
+                            )
+                        }
                         setUrl(d.url)
                         resultBookmarkFab.apply {
                             isVisible = true
@@ -1052,7 +1074,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultErrorText.text = storedData.url.plus("\n") + data.errorString
                 }
 
-                binding.resultBookmarkFab.isVisible = data is Resource.Success
+                // Watch status is now an inline action; never show the legacy
+                // floating "Tidak Ada" control over the page.
+                binding.resultBookmarkFab.isVisible = false
                 resultFinishLoading.isVisible = data is Resource.Success
 
                 resultLoading.isVisible = data is Resource.Loading
@@ -1287,6 +1311,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         viewModel.updateWatchStatus(WatchType.entries[it], context)
                     }
                 }
+            }
+            resultBinding?.resultStatusButton?.text = watchType.stringRes.let { getString(it) }
+            resultBinding?.resultMyListButton?.text = if (watchType == WatchType.PLANTOWATCH) {
+                "✓ My List"
+            } else {
+                "+ My List"
             }
         }
 

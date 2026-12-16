@@ -43,6 +43,7 @@
     <string name="quick_info_minutes">%1$d min</string>
     <string name="quick_info_no_synopsis">No synopsis available.</string>
     <string name="quick_info_open_downloads">Opening downloads…</string>
+    <string name="quick_info_more">Selengkapnya ›</string>
     <string name="filter_movies">Movies</string>
     <string name="filter_anime">Anime</string>
     <string name="filter_indo">Indonesia</string>

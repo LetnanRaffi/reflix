@@ -161,6 +161,29 @@
         android:tag = "@string/tv_no_focus_tag"
         android:visibility="visible"
         tools:listitem="@layout/search_history_item" />
+
+    <LinearLayout
+        android:id="@+id/search_recommendations_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginStart="@dimen/navbar_width"
+        android:background="?attr/primaryBlackBackground"
+        android:orientation="vertical"
+        android:visibility="gone">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="16dp"
+            android:text="Rekomendasi Serial TV &amp; Film"
+            android:textColor="@color/white"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/search_recommendations_recycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            tools:listitem="@layout/search_recommendation_item" />
+    </LinearLayout>
     </LinearLayout>
 
     <!-- Suggestions overlay - appears on top of content -->

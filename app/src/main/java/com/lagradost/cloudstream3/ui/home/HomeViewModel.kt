@@ -62,6 +62,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.EnumSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.Calendar
 
 class HomeViewModel : ViewModel() {
     companion object {
@@ -579,30 +580,30 @@ class HomeViewModel : ViewModel() {
                 val apiRepo = APIRepository(api)
                 val pages = api.mainPage
                 val collected = mutableListOf<HomePageList>()
+                suspend fun fetchTab(page: Int, index: Int?): List<HomePageList> {
+                    val res = apiRepo.getMainPage(page, index)
+                    return if (res is Resource.Success) {
+                        res.value.filterNotNull().flatMap { it.items }
+                    } else emptyList()
+                }
                 if (pages.isEmpty()) {
-                    val res = apiRepo.getMainPage(1, null)
-                    if (res is Resource.Success) {
-                        res.value.filterNotNull().forEach { collected.addAll(it.items) }
-                    }
+                    collected.addAll(fetchTab(1, null))
+                    collected.addAll(fetchTab(2, null))
                 } else if (api.sequentialMainPage) {
                     val maxTabs = minOf(3, pages.size)
-                    for (index in 0 until maxTabs) {
-                        if (index > 0) delay(api.sequentialMainPageDelay.coerceAtMost(800L))
-                        val res = apiRepo.getMainPage(1, index)
-                        if (res is Resource.Success) {
-                            res.value.filterNotNull().forEach { collected.addAll(it.items) }
+                    for (page in 1..2) {
+                        for (index in 0 until maxTabs) {
+                            if (page > 1 || index > 0) delay(api.sequentialMainPageDelay.coerceAtMost(800L))
+                            collected.addAll(fetchTab(page, index))
                         }
                     }
                 } else {
                     val maxTabs = minOf(5, pages.size)
                     val tabResults = coroutineScope {
-                        (0 until maxTabs).map { index ->
+                        (1..2).flatMap { page -> (0 until maxTabs).map { index -> page to index } }.map { (page, index) ->
                             async(Dispatchers.IO) {
                                 try {
-                                    val res = apiRepo.getMainPage(1, index)
-                                    if (res is Resource.Success) {
-                                        res.value.filterNotNull().flatMap { it.items }
-                                    } else emptyList()
+                                    fetchTab(page, index)
                                 } catch (_: Throwable) {
                                     emptyList()
                                 }
@@ -611,6 +612,30 @@ class HomeViewModel : ViewModel() {
                     }
                     collected.addAll(tabResults)
                 }
+
+                // Providers frequently expose genre/category search more completely
+                // than their homepage tabs. Fetch both pages in parallel and keep
+                // anime providers isolated from the Indonesian/general buckets.
+                val categoryQueries = if (isAnimeProvider(api.name, api.mainUrl, api.supportedTypes)) {
+                    listOf("anime")
+                } else {
+                    listOf("Indonesia", "Action", "Horror", "Comedy", "Romance", "Thriller", "Drama")
+                }
+                val categoryLists = coroutineScope {
+                    categoryQueries.flatMap { query ->
+                        (1..2).map { page ->
+                            async(Dispatchers.IO) {
+                                try {
+                                    val result = apiRepo.search(query, page)
+                                    if (result is Resource.Success && result.value.items.isNotEmpty()) {
+                                        HomePageList("$query • ${api.name}", result.value.items)
+                                    } else null
+                                } catch (_: Throwable) { null }
+                            }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+                collected.addAll(categoryLists)
 
                 val filteredLists = collected.mapNotNull { list ->
                     val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
@@ -863,7 +888,10 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun normalizeTitle(name: String): String {
-        return name.lowercase().replace(Regex("[^a-z0-9]"), "")
+        return name.lowercase()
+            .replace(Regex("\\b(19|20)\\d{2}\\b"), " ")
+            .replace(Regex("\\b(2160p|1080p|720p|480p|web[- ]?dl|webrip|bluray|hdtv|camrip|uncut|season\\s*\\d+|complete)\\b"), " ")
+            .replace(Regex("[^a-z0-9]"), "")
     }
 
     private fun interleaveByApi(items: List<IndexedItem>): List<IndexedItem> {
@@ -890,16 +918,24 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun deduplicateResponses(items: List<IndexedItem>, limit: Int = 24): List<SearchResponse> {
-        val seenTitles = HashSet<String>()
-        val result = ArrayList<SearchResponse>(minOf(limit, items.size))
-        for (item in items) {
-            val titleKey = normalizeTitle(item.response.name).ifEmpty { item.response.url }
-            if (seenTitles.add(titleKey)) {
-                result.add(item.response)
-                if (result.size >= limit) break
+        val completionByProvider = resumeWatchingItems.groupingBy { it.apiName }.eachCount()
+        val plotByUrl = getAllBookmarkedData().associate { it.url to it.plot.orEmpty().length }
+        val bestByTitle = items.groupBy { normalizeTitle(it.response.name).ifEmpty { it.response.url } }
+            .mapValues { (_, candidates) ->
+                candidates.maxWithOrNull(compareBy<IndexedItem> {
+                    if (!it.response.posterUrl.isNullOrBlank()) 3 else 0
+                }.thenBy {
+                    val poster = it.response.posterUrl.orEmpty()
+                    if (poster.startsWith("http", ignoreCase = true)) 2 else 0
+                }.thenBy { it.response.score?.toFloat(10) ?: 0f }
+                    .thenBy { plotByUrl[it.response.url] ?: 0 }
+                    .thenBy { completionByProvider[it.apiName] ?: 0 }) ?: candidates.first()
             }
-        }
-        return result
+        return bestByTitle.values
+            .sortedWith(compareByDescending<IndexedItem> { it.response.score?.toFloat(10) ?: 0f }
+                .thenByDescending { !it.response.posterUrl.isNullOrBlank() })
+            .take(limit)
+            .map { it.response }
     }
 
     private fun containsAnyKeyword(text: String, keywords: List<String>): Boolean {
@@ -1070,6 +1106,27 @@ class HomeViewModel : ViewModel() {
         return rows
     }
 
+    private fun profileAffinity(item: IndexedItem, bookmarks: Set<String>): Int {
+        val matchingResume = resumeWatchingItems.firstOrNull {
+            normalizeTitle(it.name) == normalizeTitle(item.response.name)
+        }
+        var score = 0
+        if (matchingResume != null) {
+            val progress = matchingResume.watchPos?.let { pos ->
+                if (pos.duration > 0) pos.position.toDouble() / pos.duration else 0.0
+            } ?: 0.0
+            score += when {
+                progress > .70 -> 5
+                progress < .10 -> -3
+                else -> 2
+            }
+            // ResumeWatching is ordered newest-first by the library.
+            if (resumeWatchingItems.indexOf(matchingResume) < 3) score += 2
+        }
+        if (bookmarks.contains(item.response.url)) score += 4
+        return score
+    }
+
     private fun buildCombinedHomepageRows(pool: List<IndexedItem>): LinkedHashMap<String, ExpandableHomepageList> {
         val orderedMap = LinkedHashMap<String, ExpandableHomepageList>()
 
@@ -1096,6 +1153,37 @@ class HomeViewModel : ViewModel() {
         }
 
         val interleaved = interleaveByApi(pool)
+        val bookmarkedUrls = getAllBookmarkedData().map { it.url }.toSet()
+        val affinitySorted = interleaved.sortedByDescending { profileAffinity(it, bookmarkedUrls) }
+
+        // The personalized 80% lane: affinity, completion and My List signals
+        // are applied before the generic catalogue lanes.
+        addRow("Pilihan Terbaik Untukmu", deduplicateResponses(affinitySorted, limit = 20))
+
+        val themeRows = listOf(
+            "Detektif & Investigasi" to listOf("detektif", "detective", "investigasi", "investigation"),
+            "Kriminal & Kejahatan" to listOf("kriminal", "crime", "criminal", "mafia"),
+            "Cinta & Romansa" to ROMANCE_KEYWORDS,
+            "Keluarga & Kehidupan" to listOf("keluarga", "family", "kehidupan", "friendship"),
+            "Aksi & Petualangan" to (ACTION_KEYWORDS + SCIFI_FANTASY_KEYWORDS)
+        )
+        themeRows.forEach { (title, keywords) ->
+            val matches = interleaved.filter { !isAnimeItem(it) && matchesGenre(it, keywords) }
+            addRow(title, deduplicateResponses(matches.sortedByDescending { profileAffinity(it, bookmarkedUrls) }, 20))
+        }
+
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        if (hour >= 21 || hour < 3) {
+            addRow("Horor & Misteri Malam Ini", deduplicateResponses(
+                interleaved.filter { !isAnimeItem(it) && matchesGenre(it, HORROR_KEYWORDS + THRILLER_KEYWORDS) }, 20
+            ))
+        }
+
+        // The remaining 20% is deliberately cross-genre and rating-gated.
+        addRow("Coba Sesuatu yang Baru", deduplicateResponses(
+            interleaved.filter { (it.response.score?.toFloat(10) ?: 0f) >= 8.0f }
+                .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }, 20
+        ))
 
         // Top 10 Internasional Hari Ini (non-anime, non-Indo)
         addRow(TOP_10_INTL_TITLE, buildTop10International(pool))
@@ -1301,6 +1389,24 @@ class HomeViewModel : ViewModel() {
             }
             (base + filterSearchIndexedItems).toList()
         }
+    }
+
+    /** Snapshot used by the empty Search tab without duplicating catalogue logic. */
+    fun getTopRecommendationItems(limit: Int = 12): List<SearchResponse> {
+        val preferredRows = listOf(
+            "Pilihan Terbaik Untukmu",
+            TOP_10_INTL_TITLE,
+            TOP_10_INDO_TITLE,
+            "Film Populer",
+            "Sedang Tren Sekarang"
+        )
+        val fromRows = preferredRows.flatMap { name ->
+            expandable[name]?.list?.list.orEmpty().filterNot { it.url.startsWith("loading://") }
+        }
+        val fromPool = getActiveIndexedPool()
+            .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }
+            .map { it.response }
+        return (fromRows + fromPool).distinctBy { it.url }.take(limit)
     }
 
     private fun updateDynamicHeroBanner() {
@@ -1687,7 +1793,7 @@ class HomeViewModel : ViewModel() {
         val syncLock = Any()
         var lastFailure: Resource.Failure? = null
 
-        fun processHomeResponse(res: Resource<List<HomePageResponse?>>, index: Int) {
+        fun processHomeResponse(res: Resource<List<HomePageResponse?>>, index: Int, page: Int) {
             when (res) {
                 is Resource.Success -> {
                     val newItems = mutableListOf<SearchResponse>()
@@ -1695,7 +1801,11 @@ class HomeViewModel : ViewModel() {
                     res.value.filterNotNull().forEach { home ->
                         home.items.forEach { list ->
                             val filteredList = context?.filterHomePageListByFilmQuality(list) ?: list
-                            val expandableList = ExpandableHomepageList(filteredList, 1, home.hasNext)
+                            val previous = expandable[list.name]
+                            val mergedList = if (page > 1 && previous != null) {
+                                filteredList.copy(list = (previous.list.list + filteredList.list).distinctBy { it.url })
+                            } else filteredList
+                            val expandableList = ExpandableHomepageList(mergedList, page, home.hasNext)
 
                             expandable[list.name] = expandableList
 
@@ -1809,25 +1919,28 @@ class HomeViewModel : ViewModel() {
         try {
             val firstBatchSize = 4
             if (api.sequentialMainPage) {
-                for (index in 0 until mainPageData.size) {
-                    if (index > 0) delay(api.sequentialMainPageDelay)
-                    val res = currentRepo.getMainPage(1, index)
-                    processHomeResponse(res, index)
+                for (page in 1..2) {
+                    for (index in 0 until mainPageData.size) {
+                        if (page > 1 || index > 0) delay(api.sequentialMainPageDelay)
+                        processHomeResponse(currentRepo.getMainPage(page, index), index, page)
+                    }
                 }
             } else {
                 coroutineScope {
-                    for (index in 0 until minOf(firstBatchSize, mainPageData.size)) {
-                        launch {
-                            val res = currentRepo.getMainPage(1, index)
-                            processHomeResponse(res, index)
+                    for (page in 1..2) {
+                        for (index in 0 until minOf(firstBatchSize, mainPageData.size)) {
+                            launch {
+                                processHomeResponse(currentRepo.getMainPage(page, index), index, page)
+                            }
                         }
                     }
                 }
 
-                for (index in firstBatchSize until mainPageData.size) {
-                    launch {
-                        val res = currentRepo.getMainPage(1, index)
-                        processHomeResponse(res, index)
+                for (page in 1..2) {
+                    for (index in firstBatchSize until mainPageData.size) {
+                        launch {
+                            processHomeResponse(currentRepo.getMainPage(page, index), index, page)
+                        }
                     }
                 }
             }

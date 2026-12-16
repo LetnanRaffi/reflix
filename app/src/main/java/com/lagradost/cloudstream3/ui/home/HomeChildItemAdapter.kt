@@ -21,6 +21,7 @@ import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.newSharedPool
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
+import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
@@ -180,10 +181,11 @@ open class HomeChildItemAdapter(
                 when (click.action) {
                     SEARCH_ACTION_LOAD -> {
                         (holder as? HomeScrollViewHolderState)?.wasFocused = true
-                        // Netflix-style: show Quick Info preview before the full
-                        // detail page on touch devices. TV/emulator keeps the
-                        // original immediate-load behavior for D-pad focus.
-                        if (!isLayout(TV or EMULATOR) && holder.itemView.isInTouchMode) {
+                    }
+                    SEARCH_ACTION_SHOW_METADATA -> {
+                        // Long-press is the deliberate preview gesture. A normal
+                        // tap must always open ResultFragment immediately.
+                        if (!isLayout(TV or EMULATOR)) {
                             showQuickInfoPreview(click)
                             return@bind
                         }

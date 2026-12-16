@@ -786,7 +786,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun FloatingGlassNavbarBinding.floatingTabs(): List<FloatingNavTab> = listOf(
         FloatingNavTab(R.id.navigation_home, navTabHome, navTabHomeIcon, navTabHomeLabel),
         FloatingNavTab(R.id.navigation_search, navTabSearch, navTabSearchIcon, navTabSearchLabel),
-        FloatingNavTab(R.id.navigation_my_list, navTabDownloads, navTabDownloadsIcon, navTabDownloadsLabel),
         FloatingNavTab(R.id.navigation_library, navTabMyReflix, navTabMyReflixIcon, navTabMyReflixLabel),
     )
 

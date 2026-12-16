@@ -124,6 +124,16 @@
         android:textSize="14sp"
         tools:text="A retired assassin is pulled back into the world he left behind when an old friend asks for one last favor." />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/quick_info_more"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:text="@string/quick_info_more"
+        android:textAllCaps="false"
+        android:textColor="@color/white" />
+
     <!-- Primary: Play -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/quick_info_play"

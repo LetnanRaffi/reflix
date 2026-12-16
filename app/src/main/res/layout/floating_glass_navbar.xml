@@ -87,13 +87,14 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Tab 3: Downloads -->
+        <!-- Legacy fourth slot is hidden; the product nav is Home/Search/My Reflix. -->
         <LinearLayout
             android:id="@+id/nav_tab_downloads"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/bg_nav_tab_selector"
+            android:visibility="gone"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"

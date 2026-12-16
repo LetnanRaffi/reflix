@@ -304,6 +304,12 @@
                 android:layout_width="0dp"
                 android:layout_height="0dp"
                 android:contentDescription="@null" />
+
+            <ImageButton
+                android:id="@+id/home_header_source_filter"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                android:visibility="gone" />
         </LinearLayout>
 
         <HorizontalScrollView

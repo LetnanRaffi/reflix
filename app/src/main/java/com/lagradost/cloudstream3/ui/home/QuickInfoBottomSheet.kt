@@ -40,8 +40,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Netflix-style "Quick Info Preview" bottom sheet, shown when a poster is tapped
- * on the Home screen instead of jumping straight into the full detail page.
+ * Netflix-style "Quick Info Preview" bottom sheet, shown on a poster long-press;
+ * a normal tap goes straight to the full detail page.
  */
 class QuickInfoBottomSheet(
     private val item: SearchResponse
@@ -204,6 +204,11 @@ class QuickInfoBottomSheet(
         binding.quickInfoPlay.setOnClickListener {
             dismiss()
             activity?.loadSearchResult(item, START_ACTION_RESUME_LATEST)
+        }
+
+        binding.quickInfoMore.setOnClickListener {
+            dismiss()
+            activity?.loadSearchResult(item)
         }
 
         binding.quickInfoMyList.setOnClickListener {
