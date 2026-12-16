@@ -173,32 +173,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         if (query == null) return
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
-        context?.let { ctx ->
-            val default = enumValues<TvType>().sorted().filter { it != TvType.NSFW }
-                .map { it.ordinal.toString() }.toSet()
-            val preferredTypes = (PreferenceManager.getDefaultSharedPreferences(ctx)
-                .getStringSet(this.getString(R.string.prefer_media_type_key), default)
-                ?.ifEmpty { default } ?: default)
-                .mapNotNull { it.toIntOrNull() ?: return@mapNotNull null }
-
-            val settings = ctx.getApiSettings()
-
-            val notFilteredBySelectedTypes = selectedApis.filter { name ->
-                settings.contains(name)
-            }.map { name ->
-                name to getApiFromNameNull(name)?.supportedTypes
-            }.filter { (_, types) ->
-                types?.any { preferredTypes.contains(it.ordinal) } == true
-            }
-
-            searchViewModel.searchAndCancel(
-                query = query,
-                // Search is intentionally global: Home ranking/year filters
-                // must never constrain the dedicated Search tab.
-                providersActive = emptySet(),
-                ignoreSettings = true
-            )
-        }
+        // Search is global and independent of Home ranking/preferences.
+        searchViewModel.searchAndCancel(
+            query = query,
+            providersActive = emptySet(),
+            ignoreSettings = true
+        )
     }
 
     // Null if defined as a variable
@@ -239,6 +219,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding: FragmentSearchBinding,
         savedInstanceState: Bundle?
     ) {
+        if (_binding == null || !viewLifecycleOwner.lifecycle.currentState.isAtLeast(
+                androidx.lifecycle.Lifecycle.State.CREATED
+            )
+        ) return
         reloadRepos()
         binding.apply {
             val recommendationAdapter = SearchRecommendationAdapter { item ->
@@ -251,9 +235,16 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             searchHistoryRecycler.isVisible = false
             homeViewModel.loadAndCancel(null, forceReload = false)
 
-            observe(homeViewModel.page) {
-                if (mainSearch.query.isNullOrBlank()) {
-                    recommendationAdapter.submitList(homeViewModel.getTopRecommendationItems())
+            homeViewModel.page.observe(viewLifecycleOwner) {
+                val currentBinding = _binding ?: return@observe
+                try {
+                    if (currentBinding.mainSearch.query.isNullOrBlank()) {
+                        recommendationAdapter.submitList(homeViewModel.getTopRecommendationItems())
+                    }
+                } catch (error: IllegalStateException) {
+                    logError(error)
+                } catch (error: android.content.res.Resources.NotFoundException) {
+                    logError(error)
                 }
             }
 

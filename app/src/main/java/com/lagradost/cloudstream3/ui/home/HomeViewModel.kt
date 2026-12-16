@@ -71,11 +71,13 @@ class HomeViewModel : ViewModel() {
     companion object {
         const val ALL_SOURCES_NAME = "Semua Sumber"
         private const val SOURCE_FETCH_TIMEOUT_MS = 10_000L
+        private const val HOME_PAGE_FETCH_TIMEOUT_MS = 6_500L
         private const val RESUME_WATCHING_TITLE = "Lanjutkan Menonton"
         private const val TOP_10_INTL_TITLE = "Top 10 Internasional Hari Ini"
         private const val TOP_10_INDO_TITLE = "Top 10 Film Indonesia Hari Ini"
         private const val MIN_COMBINED_CATEGORY_ROWS = 15
         private const val HERO_BANNER_LIMIT = 7
+        private val cachedHomeStates = ConcurrentHashMap<String, Map<String, ExpandableHomepageList>>()
 
         private val INDO_KEYWORDS = listOf(
             "indonesia", "indo", "lokal", "sinetron", "ftv", "nusantara",
@@ -550,7 +552,7 @@ class HomeViewModel : ViewModel() {
      */
     private suspend fun fetchSingleExtensionMainPage(
         api: MainAPI,
-        page: Int,
+        page: Int = 1,
     ): Pair<MainAPI, List<HomePageList>>? {
         val apiRepo = APIRepository(api)
         val indexes = api.mainPage.indices.toList().ifEmpty { listOf<Int?>(null) }
@@ -566,7 +568,7 @@ class HomeViewModel : ViewModel() {
             repeat(2) { attempt ->
                 if (result is Resource.Success) return@repeat
                 try {
-                    result = withTimeoutOrNull(SOURCE_FETCH_TIMEOUT_MS) {
+                    result = withTimeoutOrNull(HOME_PAGE_FETCH_TIMEOUT_MS) {
                         apiRepo.getMainPage(page, index)
                     }
                 } catch (error: CancellationException) {
@@ -725,13 +727,17 @@ class HomeViewModel : ViewModel() {
         _apiName.postValue(allSourcesApi.name)
         _randomItems.postValue(listOf())
 
+        loadCache(allSourcesApi.name)
+        cachedHomeStates[allSourcesApi.name]?.let { cached ->
+            expandable.clear()
+            expandable.putAll(cached)
+            _page.postValue(Resource.Success(cached))
+        }
         synchronized(indexedItemsLock) {
             multiSourceIndexedItems.clear()
             indoSeedIndexedItems.clear()
             becauseYouWatchedSearchItems.clear()
         }
-
-        loadCache(allSourcesApi.name)
         loadResumeWatchingAndSeeds()
 
         val targetApis = getInstalledHomeApis()
@@ -788,6 +794,7 @@ class HomeViewModel : ViewModel() {
                 if (!hasRenderableHomeRows()) {
                     emitHardHomeFallback(rawFallback.toList())
                 }
+                cachedHomeStates[allSourcesApi.name] = LinkedHashMap(expandable)
             }
         }
 
@@ -811,30 +818,6 @@ class HomeViewModel : ViewModel() {
                                 logError(error)
                             } finally {
                                 firstPageSemaphore.release()
-                            }
-                        }
-                    }.forEach { it.join() }
-                }
-            }
-
-            // Background expansion: page 2 is deliberately slower and capped
-            // at two providers, preserving the first-paint scroll position.
-            val secondPageSemaphore = Semaphore(2)
-            withContext(Dispatchers.IO) {
-                coroutineScope {
-                    targetApis.map { api ->
-                        launch(Dispatchers.IO) {
-                            secondPageSemaphore.acquire()
-                            try {
-                                fetchSingleExtensionMainPage(api, 2)?.let { (source, lists) ->
-                                    publishFetched(source, lists, 2)
-                                }
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (error: Throwable) {
-                                logError(error)
-                            } finally {
-                                secondPageSemaphore.release()
                             }
                         }
                     }.forEach { it.join() }
@@ -872,6 +855,9 @@ class HomeViewModel : ViewModel() {
                 _page.postValue(Resource.Success(emptyMap()))
                 _preview.postValue(Resource.Failure(false, "Beranda sementara tidak tersedia"))
             }
+        }
+        finally {
+            cachedHomeStates[allSourcesApi.name] = LinkedHashMap(expandable)
         }
         isCurrentlyLoadingName = null
     }
@@ -1554,10 +1540,17 @@ class HomeViewModel : ViewModel() {
         val rawPool = getActiveIndexedPool()
         val completed = completedHistoryKeys()
         val eligiblePool = rawPool.filter { isHomeEligible(it, completed) }
-        val recentHeroPool = eligiblePool.filter {
+        val animeChipSelected = activeFilters.contains(HomeFilterChip.ANIME)
+        val nonAnimePool = eligiblePool.filterNot { isAnimeItem(it) }
+        val heroSourcePool = when {
+            animeChipSelected -> eligiblePool.filter { isAnimeItem(it) }
+            nonAnimePool.isNotEmpty() -> nonAnimePool
+            else -> eligiblePool
+        }
+        val recentHeroPool = heroSourcePool.filter {
             !it.response.posterUrl.isNullOrBlank() && effectiveYear(it) >= 2025
         }.ifEmpty {
-            eligiblePool.filter { !it.response.posterUrl.isNullOrBlank() && effectiveYear(it) >= 2024 }
+            heroSourcePool.filter { !it.response.posterUrl.isNullOrBlank() && effectiveYear(it) >= 2024 }
         }
         val pool = recentHeroPool
         if (pool.isEmpty()) return
