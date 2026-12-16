@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.account
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.fragment.app.FragmentActivity
@@ -224,8 +225,29 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
         PreferenceManager.getDefaultSharedPreferences(this).edit {
             putBoolean(getString(R.string.skip_startup_account_select_key), true)
         }
-        // We want to propagate any intent we get here to MainActivity since this is just an intermediary
-        openActivity(MainActivity::class.java, baseIntent = intent)
+        // Create a clean Intent for MainActivity — do NOT reuse the original launcher
+        // Intent because it carries action=MAIN + category=LAUNCHER which can cause
+        // SecurityException when targeting a non-exported Activity (exported="false").
+        val mainIntent = Intent(this, MainActivity::class.java).apply {
+            // Propagate any extra arguments (e.g. deep link data) without the
+            // LAUNCHER action/category that would trigger a security check.
+            val sourceIntent = this@AccountSelectActivity.intent
+            sourceIntent?.extras?.let { putExtras(it) }
+            sourceIntent?.data?.let { data = it }
+            // Clean task transition: start a fresh task and clear the old one.
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        try {
+            startActivity(mainIntent)
+        } catch (t: Throwable) {
+            // Last-resort fallback: try without flags.
+            com.lagradost.cloudstream3.mvvm.logError(t)
+            try {
+                startActivity(Intent(this, MainActivity::class.java))
+            } catch (t2: Throwable) {
+                com.lagradost.cloudstream3.mvvm.logError(t2)
+            }
+        }
         finish() // Finish the account selection activity
     }
 
