@@ -392,9 +392,11 @@ class HomeParentItemAdapterPreview(
 
         init {
             previewViewpager.offscreenPageLimit = 1
-            androidx.recyclerview.widget.PagerSnapHelper().attachToRecyclerView(
-                (previewViewpager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView)
-            )
+            // NOTE: do NOT attach another PagerSnapHelper to the ViewPager2's internal
+            // RecyclerView — ViewPager2 already owns its own snap helper/OnFlingListener,
+            // and attaching a second one throws IllegalStateException ("An instance of
+            // OnFlingListener already set."), crashing HomeFragment on every launch and
+            // causing the startup crash-restart loop on the profile screen.
             previewViewpager.setPageTransformer(HomeScrollTransformer())
 
             previewViewpager.adapter = previewAdapter
