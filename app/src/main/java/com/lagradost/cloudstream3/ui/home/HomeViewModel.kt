@@ -22,7 +22,6 @@ import com.lagradost.cloudstream3.Score
 import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
-import com.lagradost.cloudstream3.amap
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.debugAssert
 import com.lagradost.cloudstream3.mvvm.debugWarning
@@ -61,6 +60,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Semaphore
 import java.util.EnumSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -69,7 +70,7 @@ import java.util.Calendar
 class HomeViewModel : ViewModel() {
     companion object {
         const val ALL_SOURCES_NAME = "Semua Sumber"
-        private const val SOURCE_FETCH_TIMEOUT_MS = 6_000L
+        private const val SOURCE_FETCH_TIMEOUT_MS = 10_000L
         private const val RESUME_WATCHING_TITLE = "Lanjutkan Menonton"
         private const val TOP_10_INTL_TITLE = "Top 10 Internasional Hari Ini"
         private const val TOP_10_INDO_TITLE = "Top 10 Film Indonesia Hari Ini"
@@ -370,7 +371,6 @@ class HomeViewModel : ViewModel() {
 
     private var onGoingLoad: Job? = null
     private var filterSearchJob: Job? = null
-    private var heroEnrichJob: Job? = null
     private var isCurrentlyLoadingName: String? = null
 
     private fun loadAndCancel(api: MainAPI) {
@@ -481,49 +481,11 @@ class HomeViewModel : ViewModel() {
         expandAndReturn(name)
     }
 
-    private suspend fun loadItemViaApi(searchResponse: SearchResponse): Resource<LoadResponse>? {
-        val targetRepo = getApiFromNameNull(searchResponse.apiName)?.let { APIRepository(it) } ?: repo
-        return targetRepo?.let {
-            withTimeoutOrNull(SOURCE_FETCH_TIMEOUT_MS) {
-                it.load(searchResponse.url)
-            }
-        }
-    }
-
-    private suspend fun updatePreviewResponses(
-        current: MutableList<LoadResponse>,
-        alreadyAdded: MutableSet<String>,
-        shuffledList: List<SearchResponse>,
-        size: Int
-    ): Int {
-        var count = 0
-
-        val addItems = arrayListOf<SearchResponse>()
-        for (searchResponse in shuffledList) {
-            if (!alreadyAdded.contains(searchResponse.url)) {
-                addItems.add(searchResponse)
-                alreadyAdded.add(searchResponse.url)
-                if (++count >= size) {
-                    break
-                }
-            }
-        }
-
-        val add = addItems.amap { searchResponse ->
-            loadItemViaApi(searchResponse)
-        }.mapNotNull { if (it != null && it is Resource.Success) it.value else null }
-        current.addAll(add)
-        return add.size
-    }
-
-    private var addJob: Job? = null
     fun loadMoreHomeScrollResponses() {
-        addJob = ioSafe {
-            updatePreviewResponses(previewResponses, previewResponsesAdded, currentShuffledList, 1)
-            _preview.postValue(
-                Resource.Success((previewResponsesAdded.size < currentShuffledList.size) to previewResponses)
-            )
-        }
+        // Hero cards are already populated from SearchResponse metadata. Do not
+        // call api.load() while composing Home; that request can block or trip
+        // provider rate limits. The complete hero batch is emitted eagerly.
+        _preview.postValue(Resource.Success(false to previewResponses.toList()))
     }
 
     private fun loadCache(apiName: String) {
@@ -581,78 +543,49 @@ class HomeViewModel : ViewModel() {
         }.distinctBy { it.name }
     }
 
-    private suspend fun fetchSingleExtensionMainPage(api: MainAPI): Pair<MainAPI, List<HomePageList>>? {
-        return withTimeoutOrNull(SOURCE_FETCH_TIMEOUT_MS) {
-            try {
-                val apiRepo = APIRepository(api)
-                val pages = api.mainPage
-                val collected = mutableListOf<HomePageList>()
-                suspend fun fetchTab(page: Int, index: Int?): List<HomePageList> {
-                    val res = apiRepo.getMainPage(page, index)
-                    return if (res is Resource.Success) {
-                        res.value.filterNotNull().flatMap { it.items }
-                    } else emptyList()
-                }
-                if (pages.isEmpty()) {
-                    collected.addAll(fetchTab(1, null))
-                    collected.addAll(fetchTab(2, null))
-                } else if (api.sequentialMainPage) {
-                    val maxTabs = minOf(3, pages.size)
-                    for (page in 1..2) {
-                        for (index in 0 until maxTabs) {
-                            if (page > 1 || index > 0) delay(api.sequentialMainPageDelay.coerceAtMost(800L))
-                            collected.addAll(fetchTab(page, index))
-                        }
-                    }
-                } else {
-                    val maxTabs = minOf(5, pages.size)
-                    val tabResults = coroutineScope {
-                        (1..2).flatMap { page -> (0 until maxTabs).map { index -> page to index } }.map { (page, index) ->
-                            async(Dispatchers.IO) {
-                                try {
-                                    fetchTab(page, index)
-                                } catch (_: Throwable) {
-                                    emptyList()
-                                }
-                            }
-                        }.awaitAll().flatten()
-                    }
-                    collected.addAll(tabResults)
-                }
+    /**
+     * Fetches one provider's native homepage page in a controlled, sequential
+     * way. A provider may expose several homepage tabs; those tabs are kept
+     * sequential because many scrapers share one Cloudflare-facing client.
+     */
+    private suspend fun fetchSingleExtensionMainPage(
+        api: MainAPI,
+        page: Int,
+    ): Pair<MainAPI, List<HomePageList>>? {
+        val apiRepo = APIRepository(api)
+        val indexes = api.mainPage.indices.toList().ifEmpty { listOf<Int?>(null) }
+        val collected = mutableListOf<HomePageList>()
 
-                // Providers frequently expose genre/category search more completely
-                // than their homepage tabs. Fetch both pages in parallel and keep
-                // anime providers isolated from the Indonesian/general buckets.
-                val categoryQueries = if (isAnimeProvider(api.name, api.mainUrl, api.supportedTypes)) {
-                    listOf("anime")
-                } else {
-                    listOf("Indonesia", "Action", "Horror", "Comedy", "Romance", "Thriller", "Drama")
-                }
-                val categoryLists = coroutineScope {
-                    categoryQueries.flatMap { query ->
-                        (1..2).map { page ->
-                            async(Dispatchers.IO) {
-                                try {
-                                    val result = apiRepo.search(query, page)
-                                    if (result is Resource.Success && result.value.items.isNotEmpty()) {
-                                        HomePageList("$query • ${api.name}", result.value.items)
-                                    } else null
-                                } catch (_: Throwable) { null }
-                            }
-                        }
-                    }.awaitAll().filterNotNull()
-                }
-                collected.addAll(categoryLists)
+        for ((position, rawIndex) in indexes.withIndex()) {
+            val index = rawIndex
+            if (position > 0 && api.sequentialMainPage) {
+                delay(api.sequentialMainPageDelay.coerceAtMost(800L))
+            }
 
-                val filteredLists = collected.mapNotNull { list ->
-                    val filtered = context?.filterHomePageListByFilmQuality(list) ?: list
-                    if (filtered.list.isNotEmpty()) filtered else null
+            var result: Resource<List<HomePageResponse?>>? = null
+            repeat(2) { attempt ->
+                if (result is Resource.Success) return@repeat
+                try {
+                    result = withTimeoutOrNull(SOURCE_FETCH_TIMEOUT_MS) {
+                        apiRepo.getMainPage(page, index)
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    logError(error)
+                    result = null
                 }
-                if (filteredLists.isNotEmpty()) api to filteredLists else null
-            } catch (_: Throwable) {
-                null
+                if (result !is Resource.Success && attempt == 0) delay(250L)
+            }
+
+            if (result is Resource.Success) {
+                result?.value.orEmpty().filterNotNull().forEach { response ->
+                    collected.addAll(response.items)
+                }
             }
         }
+
+        return if (collected.isNotEmpty()) api to collected else null
     }
 
     private suspend fun fetchIndonesianGeneralSupplement(generalApis: List<MainAPI>): List<IndexedItem> {
@@ -791,7 +724,12 @@ class HomeViewModel : ViewModel() {
         repo = null
         _apiName.postValue(allSourcesApi.name)
         _randomItems.postValue(listOf())
-        addJob?.cancel()
+
+        synchronized(indexedItemsLock) {
+            multiSourceIndexedItems.clear()
+            indoSeedIndexedItems.clear()
+            becauseYouWatchedSearchItems.clear()
+        }
 
         loadCache(allSourcesApi.name)
         loadResumeWatchingAndSeeds()
@@ -812,87 +750,167 @@ class HomeViewModel : ViewModel() {
             return@ioSafe
         }
 
+        val rawFallback = CopyOnWriteArrayList<Pair<MainAPI, List<HomePageList>>>()
+        val publishLock = Any()
+
+        fun publishFetched(api: MainAPI, lists: List<HomePageList>, page: Int) {
+            if (lists.isEmpty()) return
+            rawFallback.add(api to lists)
+
+            val indexed = lists.flatMap { homeList ->
+                homeList.list.map { item ->
+                    IndexedItem(
+                        response = item,
+                        categoryName = homeList.name,
+                        apiName = api.name,
+                        apiMainUrl = api.mainUrl,
+                        apiLang = api.lang,
+                        apiTypes = api.supportedTypes,
+                        sourcePage = page,
+                        isFromMainPage = true
+                    )
+                }
+            }
+            if (indexed.isEmpty()) return
+
+            synchronized(publishLock) {
+                synchronized(indexedItemsLock) {
+                    multiSourceIndexedItems.addAll(indexed)
+                }
+                try {
+                    rebuildDisplayedRows(saveCache = true)
+                    updateDynamicHeroBanner()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Throwable) {
+                    logError(error)
+                }
+                if (!hasRenderableHomeRows()) {
+                    emitHardHomeFallback(rawFallback.toList())
+                }
+            }
+        }
+
         try {
-            val fetchedPerApi = withContext(Dispatchers.IO) {
+            // First paint: at most three providers at once. Each completed
+            // provider is published immediately, so one slow extension cannot
+            // keep the whole Home screen in its skeleton state.
+            val firstPageSemaphore = Semaphore(3)
+            withContext(Dispatchers.IO) {
                 coroutineScope {
                     targetApis.map { api ->
-                        async(Dispatchers.IO) {
-                            fetchSingleExtensionMainPage(api)
+                        launch(Dispatchers.IO) {
+                            firstPageSemaphore.acquire()
+                            try {
+                                fetchSingleExtensionMainPage(api, 1)?.let { (source, lists) ->
+                                    publishFetched(source, lists, 1)
+                                }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Throwable) {
+                                logError(error)
+                            } finally {
+                                firstPageSemaphore.release()
+                            }
                         }
-                    }.awaitAll().filterNotNull()
+                    }.forEach { it.join() }
                 }
             }
 
-            val newIndexed = mutableListOf<IndexedItem>()
-            fetchedPerApi.forEach { (api, homeLists) ->
-                homeLists.forEach { homeList ->
-                    homeList.list.forEach { item ->
-                        newIndexed.add(
-                            IndexedItem(
-                                response = item,
-                                categoryName = homeList.name,
-                                apiName = api.name,
-                                apiMainUrl = api.mainUrl,
-                                apiLang = api.lang,
-                                apiTypes = api.supportedTypes,
-                                isFromMainPage = true
-                            )
-                        )
-                    }
+            // Background expansion: page 2 is deliberately slower and capped
+            // at two providers, preserving the first-paint scroll position.
+            val secondPageSemaphore = Semaphore(2)
+            withContext(Dispatchers.IO) {
+                coroutineScope {
+                    targetApis.map { api ->
+                        launch(Dispatchers.IO) {
+                            secondPageSemaphore.acquire()
+                            try {
+                                fetchSingleExtensionMainPage(api, 2)?.let { (source, lists) ->
+                                    publishFetched(source, lists, 2)
+                                }
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Throwable) {
+                                logError(error)
+                            } finally {
+                                secondPageSemaphore.release()
+                            }
+                        }
+                    }.forEach { it.join() }
                 }
             }
 
-            if (newIndexed.isNotEmpty()) {
-                synchronized(indexedItemsLock) {
-                    multiSourceIndexedItems.clear()
-                    multiSourceIndexedItems.addAll(newIndexed)
-                    indoSeedIndexedItems.clear()
-                    becauseYouWatchedSearchItems.clear()
+            val seedsSnapshot = activeSeedProfiles
+            if (seedsSnapshot.isNotEmpty()) {
+                viewModelScope.launchSafe {
+                    fetchSeedRecommendationsIfNeeded(
+                        seedsSnapshot,
+                        getCombinedAllSourcesPool(),
+                        targetApis
+                    )
                 }
+            }
 
-                // Supplement Indonesian general titles if mainPage tabs didn't provide >= 12
-                val generalApis = targetApis.filterNot {
-                    isAnimeProvider(it.name, it.mainUrl, it.supportedTypes)
-                }
-                val initialIndoCount = newIndexed.count { isIndonesianFilmItem(it) }
-                if (initialIndoCount < 12 && generalApis.isNotEmpty()) {
-                    val indoSupplements = fetchIndonesianGeneralSupplement(generalApis)
-                    if (indoSupplements.isNotEmpty()) {
-                        synchronized(indexedItemsLock) {
-                            indoSeedIndexedItems.addAll(indoSupplements)
-                        }
-                    }
-                }
-
-                rebuildDisplayedRows(saveCache = true)
-                updateDynamicHeroBanner()
-
-                // Enrich "Karena kamu menonton" in background if local pool lacks enough matches
-                val seedsSnapshot = activeSeedProfiles
-                if (seedsSnapshot.isNotEmpty()) {
-                    viewModelScope.launchSafe {
-                        fetchSeedRecommendationsIfNeeded(
-                            seedsSnapshot,
-                            getCombinedAllSourcesPool(),
-                            targetApis
-                        )
-                    }
-                }
-            } else if (expandable.values.all { row -> row.list.list.all { it.url.startsWith("loading://") } }) {
-                if (resumeWatchingItems.isNotEmpty()) {
+            if (!hasRenderableHomeRows()) {
+                if (rawFallback.isNotEmpty()) {
+                    emitHardHomeFallback(rawFallback.toList())
+                } else if (resumeWatchingItems.isNotEmpty()) {
                     rebuildDisplayedRows()
                 } else {
-                    _page.postValue(Resource.Failure(false, "Gagal memuat konten dari sumber terpasang"))
-                    _preview.postValue(Resource.Failure(false, "No homepage responses"))
+                    _page.postValue(Resource.Success(emptyMap()))
+                    _preview.postValue(Resource.Failure(false, "Tidak ada respons dari sumber terpasang"))
                 }
             }
-        } catch (e: Exception) {
-            logError(e)
-            if (expandable.values.all { row -> row.list.list.all { it.url.startsWith("loading://") } }) {
-                _page.postValue(Resource.Failure(false, e.message ?: "Error loading homepage"))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            logError(error)
+            if (rawFallback.isNotEmpty()) {
+                emitHardHomeFallback(rawFallback.toList())
+            } else if (!hasRenderableHomeRows()) {
+                _page.postValue(Resource.Success(emptyMap()))
+                _preview.postValue(Resource.Failure(false, "Beranda sementara tidak tersedia"))
             }
         }
         isCurrentlyLoadingName = null
+    }
+
+    private fun hasRenderableHomeRows(): Boolean = expandable.values.any { row ->
+        row.list.list.any { !it.url.startsWith("loading://") }
+    }
+
+    /** Keeps Home useful when ranking metadata is incomplete or a scraper is degraded. */
+    private fun emitHardHomeFallback(raw: List<Pair<MainAPI, List<HomePageList>>>) {
+        val fallbackRows = LinkedHashMap<String, ExpandableHomepageList>()
+        val fallbackItems = raw.flatMap { (_, lists) -> lists.flatMap { it.list } }
+            .distinctBy { it.url }
+        raw.flatMap { it.second }.forEach { list ->
+            if (list.list.isNotEmpty() && !fallbackRows.containsKey(list.name)) {
+                fallbackRows[list.name] = ExpandableHomepageList(list, 1, false)
+            }
+        }
+        if (fallbackRows.isNotEmpty()) {
+            expandable.clear()
+            expandable.putAll(fallbackRows)
+            _page.postValue(Resource.Success(fallbackRows))
+        }
+
+        val heroItems = fallbackItems.filter { !it.posterUrl.isNullOrBlank() }.take(5)
+        if (heroItems.isNotEmpty()) {
+            _randomItems.postValue(heroItems)
+            _preview.postValue(Resource.Success(false to heroItems.map {
+                LoadResponsePreview(
+                    name = it.name,
+                    url = it.url,
+                    apiName = it.apiName,
+                    type = it.type ?: TvType.Others,
+                    posterUrl = it.posterUrl,
+                    posterHeaders = it.posterHeaders,
+                    score = it.score
+                )
+            }))
+        }
     }
 
     private fun normalizeTitle(name: String): String {
@@ -1575,24 +1593,13 @@ class HomeViewModel : ViewModel() {
         }
 
         previewResponses.clear()
+        previewResponses.addAll(instantPreviews)
         previewResponsesAdded.clear()
-        _preview.postValue(Resource.Success(false to instantPreviews))
-
-        heroEnrichJob?.cancel()
-        heroEnrichJob = viewModelScope.launchSafe {
-            val enriched = mutableListOf<LoadResponse>()
-            val addedUrls = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-            if (updatePreviewResponses(enriched, addedUrls, heroCandidates, HERO_BANNER_LIMIT) > 0) {
-                previewResponses.clear()
-                previewResponses.addAll(enriched)
-                previewResponsesAdded.clear()
-                previewResponsesAdded.addAll(addedUrls)
-                _preview.postValue(Resource.Success(false to enriched.toList()))
-                if (activeFilters.isEmpty()) {
-                    val apiKey = _apiName.value ?: allSourcesApi.name
-                    setKey("$apiKey/$HOME_BANNER_CACHE", enriched.toList())
-                }
-            }
+        previewResponsesAdded.addAll(instantPreviews.map { it.url })
+        _preview.postValue(Resource.Success(false to previewResponses.toList()))
+        if (activeFilters.isEmpty()) {
+            val apiKey = _apiName.value ?: allSourcesApi.name
+            setKey("$apiKey/$HOME_BANNER_CACHE", previewResponses.toList())
         }
     }
 
@@ -1859,7 +1866,6 @@ class HomeViewModel : ViewModel() {
 
         loadCache(api.name)
 
-        addJob?.cancel()
 
         val mainPageData = currentRepo.mainPage
         val bannerCacheKey = "${api.name}/$HOME_BANNER_CACHE"

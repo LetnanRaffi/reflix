@@ -673,7 +673,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
 
-            homeApiFab.isVisible = isLayout(PHONE)
+            // Source selection is available from the sticky header filter icon.
+            // Keep the legacy binding hidden on every layout so state updates
+            // can never resurrect the old floating pill.
+            homeApiFab.isGone = true
 
             homePreviewReloadProvider.setOnClickListener {
                 homeViewModel.loadAndCancel(
@@ -797,7 +800,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         observe(homeViewModel.apiName) { apiName ->
             currentApiName = apiName
             binding.apply {
-                homeApiFab.text = apiName
+                homeApiFab.isGone = true
                 homeChangeApi.text = apiName
                 homePreviewReloadProvider.isGone = (apiName == noneApi.name)
                 homePreviewSearchButton.isGone = (apiName == noneApi.name)

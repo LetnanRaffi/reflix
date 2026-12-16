@@ -193,9 +193,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             searchViewModel.searchAndCancel(
                 query = query,
-                providersActive = notFilteredBySelectedTypes.filter { (_, types) ->
-                    types?.any { selectedSearchTypes.contains(it) } == true
-                }.ifEmpty { notFilteredBySelectedTypes }.map { it.first }.toSet()
+                // Search is intentionally global: Home ranking/year filters
+                // must never constrain the dedicated Search tab.
+                providersActive = emptySet(),
+                ignoreSettings = true
             )
         }
     }
