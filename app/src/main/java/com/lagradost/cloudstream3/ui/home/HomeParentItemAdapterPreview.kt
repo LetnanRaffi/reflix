@@ -19,6 +19,7 @@ import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.navigation.NavigationBarItemView
+import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.lagradost.cloudstream3.CommonActivity.activity
 import com.lagradost.cloudstream3.HomePageList
@@ -227,7 +228,30 @@ class HomeParentItemAdapterPreview(
         private val bannerInfo: View? = itemView.findViewById(R.id.home_preview_info)
         private val bannerBookmark: View? = itemView.findViewById(R.id.home_preview_bookmark)
 
+        private var currentSelectedItem: LoadResponse? = null
+        private var lastHeroFirstUrl: String? = null
+
+        private fun isItemBookmarked(item: LoadResponse): Boolean {
+            val id = item.getId()
+            if (DataStoreHelper.getResultWatchState(id) != WatchType.NONE) return true
+            return DataStoreHelper.getAllBookmarkedData().any {
+                it.url == item.url && it.apiName == item.apiName
+            }
+        }
+
+        private fun refreshHeroBookmarkButton(item: LoadResponse) {
+            val headBinding = binding as? FragmentHomeHeadBinding ?: return
+            val bookmarked = isItemBookmarked(item)
+            val label = headBinding.homePreviewBookmark.context.getString(R.string.my_list)
+            headBinding.homePreviewBookmark.text = if (bookmarked) "✓ $label" else label
+            headBinding.homePreviewBookmark.icon = ContextCompat.getDrawable(
+                headBinding.homePreviewBookmark.context,
+                if (bookmarked) R.drawable.ic_baseline_check_24 else R.drawable.ic_baseline_add_24
+            )
+        }
+
         fun onSelect(item: LoadResponse, position: Int) {
+            currentSelectedItem = item
             (binding as? FragmentHomeHeadTvBinding)?.apply {
                 homePreviewDescription.isGone = item.plot.isNullOrBlank()
                 homePreviewDescription.text = item.plot?.html() ?: ""
@@ -317,45 +341,45 @@ class HomeParentItemAdapterPreview(
                     )
                 }
 
-                // very ugly code, but I don't care
-                val id = item.getId()
-                val watchType =
-                    DataStoreHelper.getResultWatchState(id)
-                homePreviewBookmark.setText(
-                    if (watchType == WatchType.NONE) R.string.my_list else watchType.stringRes
-                )
-                homePreviewBookmark.icon = ContextCompat.getDrawable(
-                    homePreviewBookmark.context,
-                    watchType.iconRes
-                )
+                // Sync + My List directly with DataStoreHelper (same store as MyListFragment)
+                refreshHeroBookmarkButton(item)
 
-                homePreviewBookmark.setOnClickListener { fab ->
-                    fab.context.getActivity()?.showBottomDialog(
-                        WatchType.entries
-                            .map { fab.context.getString(it.stringRes) }
-                            .toList(),
-                        DataStoreHelper.getResultWatchState(id).ordinal,
-                        fab.context.getString(R.string.action_add_to_bookmarks),
-                        showApply = false,
-                        {}) {
-                        val newValue = WatchType.entries[it]
-
-                        ResultViewModel2().updateWatchStatus(
-                            newValue,
-                            fab.context,
-                            item
-                        ) { statusChanged: Boolean ->
-                            if (!statusChanged) return@updateWatchStatus
-
-                            homePreviewBookmark.icon = ContextCompat.getDrawable(
-                                homePreviewBookmark.context,
-                                newValue.iconRes
-                            )
-                            homePreviewBookmark.setText(
-                                if (newValue == WatchType.NONE) R.string.my_list else newValue.stringRes
-                            )
-                        }
+                homePreviewBookmark.setOnClickListener { _ ->
+                    val existing = DataStoreHelper.getAllBookmarkedData().firstOrNull {
+                        it.url == item.url && it.apiName == item.apiName
                     }
+                    val targetId = existing?.id ?: item.getId()
+                    val currentlySaved = existing != null ||
+                        DataStoreHelper.getResultWatchState(targetId) != WatchType.NONE
+
+                    if (currentlySaved) {
+                        DataStoreHelper.deleteBookmarkedData(targetId)
+                    } else {
+                        val now = unixTimeMS
+                        DataStoreHelper.setResultWatchState(targetId, WatchType.PLANTOWATCH.internalId)
+                        DataStoreHelper.setBookmarkedData(
+                            targetId,
+                            DataStoreHelper.BookmarkedData(
+                                bookmarkedTime = now,
+                                id = targetId,
+                                latestUpdatedTime = now,
+                                name = item.name,
+                                url = item.url,
+                                apiName = item.apiName,
+                                type = item.type,
+                                posterUrl = item.posterUrl,
+                                year = item.year,
+                                syncData = item.syncData,
+                                posterHeaders = item.posterHeaders,
+                                plot = item.plot,
+                                score = item.score,
+                                tags = item.tags,
+                            )
+                        )
+                    }
+                    refreshHeroBookmarkButton(item)
+                    MainActivity.bookmarksUpdatedEvent(true)
+                    MainActivity.reloadLibraryEvent(true)
                 }
             }
         }
@@ -480,7 +504,17 @@ class HomeParentItemAdapterPreview(
                     // Shimmer is hidden by onImageLoaded callback in the adapter 
                     // to ensure a perfect 1:1 replacement with no black flash.
                     
-                    previewAdapter.submitList(preview.value.second)
+                    val newItems = preview.value.second
+                    val firstUrl = newItems.firstOrNull()?.url
+                    val listChanged = firstUrl != lastHeroFirstUrl
+                    lastHeroFirstUrl = firstUrl
+                    if (listChanged) {
+                        previewAdapter.submitIncomparableList(newItems) {
+                            previewViewpager.setCurrentItem(0, false)
+                        }
+                    } else {
+                        previewAdapter.submitList(newItems)
+                    }
                     previewAdapter.hasMoreItems = preview.value.first
 
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
@@ -498,8 +532,8 @@ class HomeParentItemAdapterPreview(
                     bannerInfo?.isEnabled = true
                     bannerBookmark?.isEnabled = true
                     
-                    val currentPos = previewViewpager.currentItem
-                    val item = preview.value.second.getOrNull(currentPos)
+                    val currentPos = if (listChanged) 0 else previewViewpager.currentItem
+                    val item = newItems.getOrNull(currentPos) ?: newItems.firstOrNull()
                     if (item != null) {
                         onSelect(item, currentPos)
                     }
@@ -599,6 +633,7 @@ class HomeParentItemAdapterPreview(
                 }*/
                 observe(viewModel.bookmarks) {
                     updateBookmarks(it)
+                    currentSelectedItem?.let { item -> refreshHeroBookmarkButton(item) }
                 }
                 observe(viewModel.availableWatchStatusTypes) { (checked, visible) ->
                     for ((chip, watch) in toggleList) {

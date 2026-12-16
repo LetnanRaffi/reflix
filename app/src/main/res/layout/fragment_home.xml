@@ -233,7 +233,7 @@
         android:descendantFocusability="afterDescendants"
         android:nextFocusLeft="@id/nav_rail_view"
         android:paddingTop="104dp"
-        android:paddingBottom="96dp"
+        android:paddingBottom="128dp"
         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
         tools:listitem="@layout/homepage_parent"
         tools:visibility="gone" />
@@ -483,10 +483,19 @@
     <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
         android:id="@+id/home_api_fab"
         style="@style/ExtendedFloatingActionButton"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="88dp"
+        android:ellipsize="end"
+        android:maxWidth="168dp"
+        android:minHeight="40dp"
+        android:singleLine="true"
         android:text="@string/home_source"
         android:textColor="?attr/textColor"
+        android:textSize="12sp"
         android:visibility="gone"
         app:icon="@drawable/ic_baseline_filter_list_24"
+        app:iconSize="18dp"
         tools:ignore="ContentDescription"
         tools:visibility="visible" />
 
@@ -494,6 +503,8 @@
         android:id="@+id/home_random"
         style="@style/ExtendedFloatingActionButton"
         android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="88dp"
         android:text="@string/home_random"
         android:textColor="?attr/textColor"
         android:visibility="gone"

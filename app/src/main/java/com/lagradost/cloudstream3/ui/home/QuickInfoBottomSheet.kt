@@ -1,37 +1,47 @@
 package com.lagradost.cloudstream3.ui.home
 
 import android.content.Intent
-import android.os.Bundle
 import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
+import com.lagradost.cloudstream3.APIHolder.getApiFromUrlNull
+import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.databinding.DialogQuickInfoBinding
+import com.lagradost.cloudstream3.fixUrl
+import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
+import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.BaseBottomSheetDialogFragment
 import com.lagradost.cloudstream3.ui.BaseFragment
+import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.result.START_ACTION_RESUME_LATEST
+import com.lagradost.cloudstream3.ui.result.getId
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
-import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Netflix-style "Quick Info Preview" bottom sheet, shown when a poster is tapped
- * on the Home screen instead of jumping straight into the full CloudX detail page.
- *
- * The sheet only knows about [SearchResponse] data, which is what the Home
- * carousel provides. Extra fields (plot, tags, duration) are hidden when not
- * available — they will appear once the user opens the full detail page.
+ * on the Home screen instead of jumping straight into the full detail page.
  */
 class QuickInfoBottomSheet(
     private val item: SearchResponse
@@ -44,6 +54,9 @@ class QuickInfoBottomSheet(
         fun newInstance(item: SearchResponse): QuickInfoBottomSheet =
             QuickInfoBottomSheet(item)
     }
+
+    private var loadedResponse: LoadResponse? = null
+    private var isInMyList: Boolean = false
 
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
@@ -77,6 +90,81 @@ class QuickInfoBottomSheet(
         }
     }
 
+    private fun resolveBookmarkId(): Int {
+        loadedResponse?.let { return it.getId() }
+        val existing = DataStoreHelper.getAllBookmarkedData().firstOrNull {
+            it.url == item.url && it.apiName == item.apiName
+        }
+        if (existing?.id != null) return existing.id!!
+        val baseUrl = getApiFromNameNull(item.apiName)?.mainUrl ?: ""
+        return item.id ?: item.url.replace(baseUrl, "").replace("/", "").hashCode()
+    }
+
+    private fun checkIsInMyList(): Boolean {
+        val existing = DataStoreHelper.getAllBookmarkedData().any {
+            it.url == item.url && it.apiName == item.apiName
+        }
+        if (existing) return true
+        val id = resolveBookmarkId()
+        return DataStoreHelper.getResultWatchState(id) != WatchType.NONE
+    }
+
+    private fun updateMyListUi(binding: DialogQuickInfoBinding) {
+        val label = getString(R.string.my_list)
+        if (isInMyList) {
+            binding.quickInfoMyListIcon.setImageResource(R.drawable.ic_baseline_check_24)
+            binding.quickInfoMyListText.text = "✓ $label"
+            binding.quickInfoMyList.alpha = 1f
+        } else {
+            binding.quickInfoMyListIcon.setImageResource(R.drawable.ic_baseline_add_24)
+            binding.quickInfoMyListText.text = label
+            binding.quickInfoMyList.alpha = 1f
+        }
+    }
+
+    private fun toggleMyList(binding: DialogQuickInfoBinding) {
+        val existing = DataStoreHelper.getAllBookmarkedData().firstOrNull {
+            it.url == item.url && it.apiName == item.apiName
+        }
+        val targetId = existing?.id ?: resolveBookmarkId()
+
+        if (isInMyList) {
+            DataStoreHelper.deleteBookmarkedData(targetId)
+            isInMyList = false
+            showToast("Dihapus dari My List", Toast.LENGTH_SHORT)
+        } else {
+            val loaded = loadedResponse
+            val now = unixTimeMS
+            DataStoreHelper.setResultWatchState(targetId, WatchType.PLANTOWATCH.internalId)
+            DataStoreHelper.setBookmarkedData(
+                targetId,
+                DataStoreHelper.BookmarkedData(
+                    bookmarkedTime = existing?.bookmarkedTime ?: now,
+                    id = targetId,
+                    latestUpdatedTime = now,
+                    name = loaded?.name ?: item.name,
+                    url = loaded?.url ?: item.url,
+                    apiName = loaded?.apiName ?: item.apiName,
+                    type = loaded?.type ?: item.type,
+                    posterUrl = loaded?.posterUrl ?: item.posterUrl,
+                    year = loaded?.year ?: item.yearReflection,
+                    syncData = loaded?.syncData,
+                    quality = item.quality,
+                    posterHeaders = loaded?.posterHeaders ?: item.posterHeaders,
+                    plot = loaded?.plot,
+                    score = loaded?.score ?: item.score,
+                    tags = loaded?.tags,
+                )
+            )
+            isInMyList = true
+            showToast("Ditambahkan ke My List", Toast.LENGTH_SHORT)
+        }
+
+        updateMyListUi(binding)
+        MainActivity.bookmarksUpdatedEvent(true)
+        MainActivity.reloadLibraryEvent(true)
+    }
+
     override fun onBindingCreated(binding: DialogQuickInfoBinding) {
         binding.quickInfoTitle.text = item.name.html()
 
@@ -84,17 +172,15 @@ class QuickInfoBottomSheet(
             error { null }
         }
 
-        // year is present on MovieSearchResponse / AnimeSearchResponse / TvSeriesSearchResponse,
-        // but not on the bare SearchResponse interface, so reflectively read it.
         val year = item.yearReflection
         val scoreText = item.score?.toStringNull(0.1, 10, 1, false)
         val metaParts = buildList {
             year?.let { add(it.toString()) }
             scoreText?.let { add(it) }
             when (item.type) {
-                TvType.Movie -> add(getString(R.string.filter_movies))
-                TvType.TvSeries, TvType.Anime -> add(getString(R.string.filter_shows))
-                TvType.Anime -> add(getString(R.string.filter_anime))
+                TvType.Movie, TvType.AnimeMovie -> add(getString(R.string.filter_movies))
+                TvType.TvSeries -> add(getString(R.string.filter_shows))
+                TvType.Anime, TvType.OVA -> add(getString(R.string.filter_anime))
                 else -> {}
             }
         }
@@ -104,7 +190,10 @@ class QuickInfoBottomSheet(
         binding.quickInfoTags.isVisible = false
         binding.quickInfoSynopsis.text = getString(R.string.quick_info_no_synopsis)
 
-        // Fetch real plot/year/duration from the provider in background.
+        isInMyList = checkIsInMyList()
+        updateMyListUi(binding)
+
+        // Fetch real plot/year/duration from the provider in Dispatchers.IO
         loadDetailsAsync(binding)
 
         // TOP 10 badge for strongly rated titles.
@@ -118,10 +207,7 @@ class QuickInfoBottomSheet(
         }
 
         binding.quickInfoMyList.setOnClickListener {
-            // SearchResponse from the home carousel doesn't carry a persisted bookmark id;
-            // mirror the visual state until the detail page is opened.
-            isInMyList = !isInMyList
-            binding.quickInfoMyList.alpha = if (isInMyList) 0.6f else 1f
+            toggleMyList(binding)
         }
 
         binding.quickInfoDownload.setOnClickListener {
@@ -136,50 +222,59 @@ class QuickInfoBottomSheet(
         }
     }
 
-    private var isInMyList: Boolean = false
-
     private fun loadDetailsAsync(binding: DialogQuickInfoBinding) {
-        val ctx = context ?: return
-        ctx.ioSafe {
+        viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val api = com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(item.apiName)
-                    ?: com.lagradost.cloudstream3.APIHolder.getApiFromUrlNull(item.url)
-                if (api == null) return@ioSafe
+                val response = withContext(Dispatchers.IO) {
+                    val api = getApiFromNameNull(item.apiName)
+                        ?: getApiFromUrlNull(item.url)
+                        ?: return@withContext null
 
-                val response = api.load(item.url) ?: return@ioSafe
-
-                val plot = response.plot
-                val tags = response.tags
-                val year = response.year
-                val duration = response.duration
-
-                activity?.runOnUiThread {
-                    if (!isAdded) return@runOnUiThread
-                    plot?.html()?.let { binding.quickInfoSynopsis.text = it }
-
-                    if (!tags.isNullOrEmpty()) {
-                        binding.quickInfoTags.text = tags.joinToString(" • ")
-                        binding.quickInfoTags.isVisible = true
+                    withTimeoutOrNull(8_000L) {
+                        val repoRes = APIRepository(api).load(item.url)
+                        if (repoRes is Resource.Success) {
+                            repoRes.value
+                        } else {
+                            api.load(api.fixUrl(item.url))
+                        }
                     }
+                } ?: return@launch
 
-                    val metaParts = buildList {
-                        year?.let { add(it.toString()) }
-                        item.score?.toStringNull(0.1, 10, 1, false)?.let { add(it) }
-                        duration?.let { add(getString(R.string.quick_info_minutes, it)) }
-                    }
-                    if (metaParts.isNotEmpty()) {
-                        binding.quickInfoMeta.text = metaParts.joinToString("  •  ")
-                        binding.quickInfoMeta.isVisible = true
+                if (!isAdded) return@launch
+                loadedResponse = response
+
+                val cleanPlot = response.plot?.trim()
+                if (!cleanPlot.isNullOrEmpty()) {
+                    binding.quickInfoSynopsis.text = cleanPlot.html()
+                }
+
+                val tags = response.tags?.filter { it.isNotBlank() }
+                if (!tags.isNullOrEmpty()) {
+                    binding.quickInfoTags.text = tags.joinToString(" • ")
+                    binding.quickInfoTags.isVisible = true
+                }
+
+                val metaParts = buildList {
+                    (response.year ?: item.yearReflection)?.let { add(it.toString()) }
+                    (response.score ?: item.score)?.toStringNull(0.1, 10, 1, false)?.let { add(it) }
+                    response.duration?.takeIf { it > 0 }?.let {
+                        add(getString(R.string.quick_info_minutes, it))
                     }
                 }
+                if (metaParts.isNotEmpty()) {
+                    binding.quickInfoMeta.text = metaParts.joinToString("  •  ")
+                    binding.quickInfoMeta.isVisible = true
+                }
+
+                isInMyList = checkIsInMyList()
+                updateMyListUi(binding)
             } catch (t: Throwable) {
-                com.lagradost.cloudstream3.mvvm.logError(t)
+                logError(t)
             }
         }
     }
 
     private fun shareItem() {
-        val context = context ?: return
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, item.name)

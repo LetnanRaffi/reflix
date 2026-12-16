@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.View
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.GridLayoutManager
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.databinding.FragmentMyListBinding
@@ -39,14 +40,31 @@ class MyListFragment : BaseFragment<FragmentMyListBinding>(
         fixSystemBarsPadding(view, padTop = true, padBottom = true)
     }
 
+    private val bookmarksListener: (Boolean) -> Unit = {
+        activity?.runOnUiThread {
+            if (isAdded) loadBookmarks()
+        }
+    }
+
     override fun onBindingCreated(binding: FragmentMyListBinding, savedInstanceState: Bundle?) {
         binding.myListRecycler.layoutManager = GridLayoutManager(
             requireContext(),
             3
         )
         binding.myListRecycler.adapter = adapter
+        MainActivity.bookmarksUpdatedEvent += bookmarksListener
 
         loadBookmarks()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        loadBookmarks()
+    }
+
+    override fun onDestroyView() {
+        MainActivity.bookmarksUpdatedEvent -= bookmarksListener
+        super.onDestroyView()
     }
 
     private fun loadBookmarks() {

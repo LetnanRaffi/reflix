@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
+import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.context
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
@@ -42,6 +43,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.filterSearchResultByFilm
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadResult
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getAllWatchStateIds
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getBookmarkedData
 import com.lagradost.cloudstream3.utils.DataStoreHelper.getCurrentAccount
@@ -69,6 +71,7 @@ class HomeViewModel : ViewModel() {
         private const val TOP_10_INTL_TITLE = "Top 10 Internasional Hari Ini"
         private const val TOP_10_INDO_TITLE = "Top 10 Film Indonesia Hari Ini"
         private const val MIN_COMBINED_CATEGORY_ROWS = 10
+        private const val HERO_BANNER_LIMIT = 7
 
         private val INDO_KEYWORDS = listOf(
             "indonesia", "indo", "lokal", "sinetron", "ftv", "nusantara",
@@ -79,8 +82,9 @@ class HomeViewModel : ViewModel() {
             "setan", "iblis", "teluh", "tuyul", "genderuwo", "wibu"
         )
         private val ANIME_PROVIDER_HINTS = listOf(
-            "anime", "anichin", "otakudesu", "kuronime", "samehadaku",
-            "donghua", "oploverz", "neonime", "kusonime", "nontonanime", "winbu"
+            "anime", "otakudesu", "kurama", "anichin", "oploverz",
+            "nimegami", "kuronime", "samehadaku", "neonime", "kusonime",
+            "donghua", "winbu", "nontonanime", "moenime", "animasu"
         )
         private val ASIAN_DRAMA_KEYWORDS = listOf(
             "korea", "drakor", "k-drama", "kdrama", "asian", "asia", "china",
@@ -130,13 +134,32 @@ class HomeViewModel : ViewModel() {
         THRILLER("Thriller", isGenre = true),
     }
 
+    private enum class SeedOrigin {
+        INDONESIA,
+        ANIME,
+        KOREAN_ASIAN,
+        GENERAL,
+    }
+
+    private data class SeedProfile(
+        val title: String,
+        val url: String,
+        val apiName: String,
+        val type: TvType?,
+        val origin: SeedOrigin,
+        val genres: Set<HomeFilterChip>,
+        val tags: List<String>,
+    )
+
     private data class IndexedItem(
         val response: SearchResponse,
         val categoryName: String,
         val apiName: String,
+        val apiMainUrl: String,
         val apiLang: String,
         val apiTypes: Set<TvType>,
         val isFromSearch: Boolean = false,
+        val isFromIndoSearch: Boolean = false,
     )
 
     fun deleteBookmarks(list: List<SearchResponse>) {
@@ -164,13 +187,14 @@ class HomeViewModel : ViewModel() {
     private val multiSourceIndexedItems = mutableListOf<IndexedItem>()
     private val singleSourceIndexedItems = mutableListOf<IndexedItem>()
     private val filterSearchIndexedItems = mutableListOf<IndexedItem>()
+    private val indoSeedIndexedItems = mutableListOf<IndexedItem>()
+    private val becauseYouWatchedSearchItems = mutableListOf<IndexedItem>()
 
     @Volatile
     private var resumeWatchingItems: List<DataStoreHelper.ResumeWatchingResult> = emptyList()
 
-    private fun autoloadRepo(): APIRepository {
-        return APIRepository(apis.withLock { apis.first { it.hasMainPage } })
-    }
+    @Volatile
+    private var activeSeedProfiles: List<SeedProfile> = emptyList()
 
     private val _availableWatchStatusTypes =
         MutableLiveData<Pair<Set<WatchType>, Set<WatchType>>>()
@@ -187,7 +211,7 @@ class HomeViewModel : ViewModel() {
     val preview: LiveData<Resource<Pair<Boolean, List<LoadResponse>>>> = _preview
 
     fun loadStoredData(preferredWatchStatus: Set<WatchType>?) = viewModelScope.launchSafe {
-        loadResumeWatchingInternal()
+        loadResumeWatchingAndSeeds()
 
         val watchStatusIds = withContext(Dispatchers.IO) {
             getAllWatchStateIds()?.map { id ->
@@ -229,22 +253,116 @@ class HomeViewModel : ViewModel() {
         _bookmarks.postValue(Pair(true, list))
     }
 
-    private suspend fun loadResumeWatchingInternal() {
-        val loaded = try {
+    private suspend fun loadResumeWatchingAndSeeds() {
+        val loadedResume = try {
             LibraryViewModel.getResumeWatching().orEmpty()
         } catch (e: Exception) {
             logError(e)
             emptyList()
         }
-        val changed = resumeWatchingItems != loaded
-        resumeWatchingItems = loaded
-        if (changed && expandable.isNotEmpty()) {
+
+        val bookmarks = withContext(Dispatchers.IO) {
+            getAllBookmarkedData().sortedByDescending { it.latestUpdatedTime }
+        }
+
+        val newSeeds = buildSeedProfiles(loadedResume, bookmarks)
+
+        val resumeChanged = resumeWatchingItems != loadedResume
+        val seedsChanged = activeSeedProfiles.map { it.url } != newSeeds.map { it.url }
+        resumeWatchingItems = loadedResume
+        activeSeedProfiles = newSeeds
+
+        if ((resumeChanged || seedsChanged) && expandable.isNotEmpty()) {
             rebuildDisplayedRows()
+            if (_selectedFilters.value.isNullOrEmpty() && getActiveIndexedPool().isNotEmpty()) {
+                updateDynamicHeroBanner()
+            }
+        }
+    }
+
+    private suspend fun buildSeedProfiles(
+        resumeList: List<DataStoreHelper.ResumeWatchingResult>,
+        bookmarks: List<DataStoreHelper.BookmarkedData>,
+    ): List<SeedProfile> {
+        val bookmarkByUrl = bookmarks.associateBy { it.url }
+        val rawSeeds = mutableListOf<Triple<SearchResponse, List<String>, String?>>()
+
+        // Prioritize 1-2 most recent watch history items, then fall back to My List if empty
+        resumeList.take(2).forEach { r ->
+            val bm = bookmarkByUrl[r.url] ?: r.parentId?.let { getBookmarkedData(it) }
+            rawSeeds.add(Triple(r, bm?.tags.orEmpty(), bm?.plot))
+        }
+        if (rawSeeds.isEmpty()) {
+            bookmarks.take(2).forEach { bm ->
+                rawSeeds.add(Triple(bm, bm.tags.orEmpty(), bm.plot))
+            }
+        }
+
+        if (rawSeeds.isEmpty()) return emptyList()
+
+        return withContext(Dispatchers.IO) {
+            rawSeeds.map { (sr, existingTags, existingPlot) ->
+                var tags = existingTags
+                var plot = existingPlot
+                var resolvedType = sr.type
+
+                if (tags.isEmpty() || plot.isNullOrBlank()) {
+                    val loaded = withTimeoutOrNull(3_500L) {
+                        val api = getApiFromNameNull(sr.apiName) ?: return@withTimeoutOrNull null
+                        val res = APIRepository(api).load(sr.url)
+                        if (res is Resource.Success) res.value else null
+                    }
+                    if (loaded != null) {
+                        tags = loaded.tags?.filter { it.isNotBlank() } ?: tags
+                        plot = loaded.plot ?: plot
+                        resolvedType = loaded.type
+                    }
+                }
+
+                val api = getApiFromNameNull(sr.apiName)
+                val apiMainUrl = api?.mainUrl ?: ""
+                val apiTypes = api?.supportedTypes ?: emptySet()
+                val combinedText = "${sr.name} ${sr.url} ${sr.apiName} ${tags.joinToString(" ")} ${plot.orEmpty()}"
+
+                val isAnimeSeed = isAnimeProvider(sr.apiName, apiMainUrl, apiTypes) ||
+                    resolvedType == TvType.Anime ||
+                    resolvedType == TvType.AnimeMovie ||
+                    resolvedType == TvType.OVA ||
+                    sr is AnimeSearchResponse ||
+                    containsAnyKeyword(combinedText, listOf("anime", "donghua", "isekai", "shounen"))
+
+                val origin = when {
+                    isAnimeSeed -> SeedOrigin.ANIME
+                    containsAnyKeyword(combinedText, INDO_KEYWORDS) -> SeedOrigin.INDONESIA
+                    resolvedType == TvType.AsianDrama ||
+                        containsAnyKeyword(combinedText, ASIAN_DRAMA_KEYWORDS) -> SeedOrigin.KOREAN_ASIAN
+                    else -> SeedOrigin.GENERAL
+                }
+
+                val detectedGenres = mutableSetOf<HomeFilterChip>()
+                if (containsAnyKeyword(combinedText, HORROR_KEYWORDS)) detectedGenres.add(HomeFilterChip.HORROR)
+                if (containsAnyKeyword(combinedText, COMEDY_KEYWORDS)) detectedGenres.add(HomeFilterChip.COMEDY)
+                if (containsAnyKeyword(combinedText, ROMANCE_KEYWORDS)) detectedGenres.add(HomeFilterChip.ROMANCE)
+                if (containsAnyKeyword(combinedText, ACTION_KEYWORDS)) detectedGenres.add(HomeFilterChip.ACTION)
+                if (containsAnyKeyword(combinedText, DRAMA_KEYWORDS)) detectedGenres.add(HomeFilterChip.DRAMA)
+                if (containsAnyKeyword(combinedText, THRILLER_KEYWORDS)) detectedGenres.add(HomeFilterChip.THRILLER)
+
+                SeedProfile(
+                    title = sr.name,
+                    url = sr.url,
+                    apiName = sr.apiName,
+                    type = resolvedType,
+                    origin = origin,
+                    genres = detectedGenres,
+                    tags = tags.map { it.lowercase() }
+                )
+            }
         }
     }
 
     private var onGoingLoad: Job? = null
     private var filterSearchJob: Job? = null
+    private var heroEnrichJob: Job? = null
     private var isCurrentlyLoadingName: String? = null
 
     private fun loadAndCancel(api: MainAPI) {
@@ -364,7 +482,6 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    // returns the amount of items added and modifies current
     private suspend fun updatePreviewResponses(
         current: MutableList<LoadResponse>,
         alreadyAdded: MutableSet<String>,
@@ -506,6 +623,138 @@ class HomeViewModel : ViewModel() {
         }
     }
 
+    private suspend fun fetchIndonesianGeneralSupplement(generalApis: List<MainAPI>): List<IndexedItem> {
+        if (generalApis.isEmpty()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            coroutineScope {
+                generalApis.map { api ->
+                    async(Dispatchers.IO) {
+                        withTimeoutOrNull(SOURCE_FETCH_TIMEOUT_MS) {
+                            try {
+                                val res = APIRepository(api).search("indonesia", 1)
+                                if (res is Resource.Success) {
+                                    res.value.items
+                                        .filterNot { item ->
+                                            item.type == TvType.Anime ||
+                                                item.type == TvType.AnimeMovie ||
+                                                item.type == TvType.OVA ||
+                                                item is AnimeSearchResponse
+                                        }
+                                        .map { item ->
+                                            IndexedItem(
+                                                response = item,
+                                                categoryName = "Film Indonesia",
+                                                apiName = api.name,
+                                                apiMainUrl = api.mainUrl,
+                                                apiLang = api.lang,
+                                                apiTypes = api.supportedTypes,
+                                                isFromSearch = true,
+                                                isFromIndoSearch = true,
+                                            )
+                                        }
+                                } else emptyList()
+                            } catch (_: Throwable) {
+                                emptyList()
+                            }
+                        } ?: emptyList()
+                    }
+                }.awaitAll().flatten()
+            }
+        }
+    }
+
+    private suspend fun fetchSeedRecommendationsIfNeeded(
+        seeds: List<SeedProfile>,
+        pool: List<IndexedItem>,
+        installedApis: List<MainAPI>
+    ) {
+        val primarySeed = seeds.firstOrNull() ?: return
+        val existingMatches = scoreSeedMatches(primarySeed, pool)
+        if (existingMatches.size >= 10) return
+
+        val queries = buildList {
+            val topGenre = primarySeed.genres.firstOrNull()?.label?.lowercase()
+            when (primarySeed.origin) {
+                SeedOrigin.ANIME -> {
+                    if (topGenre != null) add("anime $topGenre")
+                    add("anime")
+                }
+                SeedOrigin.INDONESIA -> {
+                    if (topGenre != null) add("$topGenre indonesia")
+                    add("indonesia")
+                }
+                SeedOrigin.KOREAN_ASIAN -> {
+                    if (topGenre != null) add("drama korea $topGenre")
+                    add("drama korea")
+                }
+                SeedOrigin.GENERAL -> {
+                    if (topGenre != null) add(topGenre)
+                    primarySeed.tags.firstOrNull()?.let { add(it) }
+                }
+            }
+        }.distinct()
+
+        if (queries.isEmpty()) return
+
+        val candidateApis = when (primarySeed.origin) {
+            SeedOrigin.ANIME -> installedApis.filter {
+                isAnimeProvider(it.name, it.mainUrl, it.supportedTypes)
+            }.ifEmpty { installedApis }
+            else -> installedApis.filterNot {
+                isAnimeProvider(it.name, it.mainUrl, it.supportedTypes)
+            }.ifEmpty { installedApis }
+        }
+
+        val fetched = withContext(Dispatchers.IO) {
+            coroutineScope {
+                candidateApis.take(6).map { api ->
+                    async(Dispatchers.IO) {
+                        withTimeoutOrNull(SOURCE_FETCH_TIMEOUT_MS) {
+                            try {
+                                val apiRepo = APIRepository(api)
+                                val collected = mutableListOf<IndexedItem>()
+                                for (q in queries.take(2)) {
+                                    val res = apiRepo.search(q, 1)
+                                    if (res is Resource.Success) {
+                                        res.value.items.forEach { sr ->
+                                            collected.add(
+                                                IndexedItem(
+                                                    response = sr,
+                                                    categoryName = q,
+                                                    apiName = api.name,
+                                                    apiMainUrl = api.mainUrl,
+                                                    apiLang = api.lang,
+                                                    apiTypes = api.supportedTypes,
+                                                    isFromSearch = true,
+                                                    isFromIndoSearch = (primarySeed.origin == SeedOrigin.INDONESIA)
+                                                )
+                                            )
+                                        }
+                                        if (collected.isNotEmpty()) break
+                                    }
+                                }
+                                collected
+                            } catch (_: Throwable) {
+                                emptyList()
+                            }
+                        } ?: emptyList()
+                    }
+                }.awaitAll().flatten()
+            }
+        }
+
+        if (fetched.isNotEmpty()) {
+            synchronized(indexedItemsLock) {
+                becauseYouWatchedSearchItems.clear()
+                becauseYouWatchedSearchItems.addAll(fetched)
+            }
+            if (_selectedFilters.value.isNullOrEmpty()) {
+                rebuildDisplayedRows(saveCache = true)
+                updateDynamicHeroBanner()
+            }
+        }
+    }
+
     private fun loadAllSources(): Job = ioSafe {
         repo = null
         _apiName.postValue(allSourcesApi.name)
@@ -513,7 +762,7 @@ class HomeViewModel : ViewModel() {
         addJob?.cancel()
 
         loadCache(allSourcesApi.name)
-        loadResumeWatchingInternal()
+        loadResumeWatchingAndSeeds()
 
         val targetApis = getInstalledHomeApis()
         if (targetApis.isEmpty()) {
@@ -551,6 +800,7 @@ class HomeViewModel : ViewModel() {
                                 response = item,
                                 categoryName = homeList.name,
                                 apiName = api.name,
+                                apiMainUrl = api.mainUrl,
                                 apiLang = api.lang,
                                 apiTypes = api.supportedTypes
                             )
@@ -563,58 +813,36 @@ class HomeViewModel : ViewModel() {
                 synchronized(indexedItemsLock) {
                     multiSourceIndexedItems.clear()
                     multiSourceIndexedItems.addAll(newIndexed)
+                    indoSeedIndexedItems.clear()
+                    becauseYouWatchedSearchItems.clear()
+                }
+
+                // Supplement Indonesian general titles if mainPage tabs didn't provide >= 12
+                val generalApis = targetApis.filterNot {
+                    isAnimeProvider(it.name, it.mainUrl, it.supportedTypes)
+                }
+                val initialIndoCount = newIndexed.count { isIndonesianFilmItem(it) }
+                if (initialIndoCount < 12 && generalApis.isNotEmpty()) {
+                    val indoSupplements = fetchIndonesianGeneralSupplement(generalApis)
+                    if (indoSupplements.isNotEmpty()) {
+                        synchronized(indexedItemsLock) {
+                            indoSeedIndexedItems.addAll(indoSupplements)
+                        }
+                    }
                 }
 
                 rebuildDisplayedRows(saveCache = true)
+                updateDynamicHeroBanner()
 
-                val allItems = newIndexed.map { it.response }.distinctBy { it.url }
-                val interleavedForHero = interleaveByApi(newIndexed)
-                    .map { it.response }
-                    .distinctBy { it.url }
-                val randomItems = context?.filterSearchResultByFilmQuality(interleavedForHero.shuffled())
-                    ?: interleavedForHero.shuffled()
-                currentShuffledList = randomItems
-                _randomItems.postValue(randomItems)
-
-                val heroCandidates = (interleavedForHero.take(12)).ifEmpty { allItems.take(12) }
-                if (previewResponses.isEmpty()) {
-                    val instantPreviews = heroCandidates.map {
-                        LoadResponsePreview(
-                            name = it.name,
-                            url = it.url,
-                            apiName = it.apiName,
-                            type = it.type ?: TvType.Others,
-                            posterUrl = it.posterUrl,
-                            posterHeaders = it.posterHeaders,
-                            score = it.score
+                // Enrich "Karena kamu menonton" in background if local pool lacks enough matches
+                val seedsSnapshot = activeSeedProfiles
+                if (seedsSnapshot.isNotEmpty()) {
+                    viewModelScope.launchSafe {
+                        fetchSeedRecommendationsIfNeeded(
+                            seedsSnapshot,
+                            getCombinedAllSourcesPool(),
+                            targetApis
                         )
-                    }
-                    _preview.postValue(Resource.Success(true to instantPreviews))
-                }
-
-                val bannerCacheKey = "${allSourcesApi.name}/$HOME_BANNER_CACHE"
-                viewModelScope.launchSafe {
-                    if (updatePreviewResponses(
-                            previewResponses,
-                            previewResponsesAdded,
-                            heroCandidates,
-                            5
-                        ) > 0
-                    ) {
-                        val data = (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
-                        _preview.postValue(Resource.Success(data))
-                        setKey(bannerCacheKey, previewResponses.toList())
-                    }
-                    if (updatePreviewResponses(
-                            previewResponses,
-                            previewResponsesAdded,
-                            currentShuffledList,
-                            5
-                        ) > 0
-                    ) {
-                        val data = (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
-                        _preview.postValue(Resource.Success(data))
-                        setKey(bannerCacheKey, previewResponses.toList())
                     }
                 }
             } else if (expandable.values.all { row -> row.list.list.all { it.url.startsWith("loading://") } }) {
@@ -679,30 +907,46 @@ class HomeViewModel : ViewModel() {
         return keywords.any { lower.contains(it) }
     }
 
-    private fun isAnimeItem(item: IndexedItem): Boolean {
-        val type = item.response.type
-        if (type == TvType.Anime || type == TvType.AnimeMovie || type == TvType.OVA) return true
-        val combined = "${item.apiName} ${item.categoryName} ${item.response.name}"
-        return containsAnyKeyword(combined, ANIME_PROVIDER_HINTS)
-    }
-
-    private fun isStrongIndonesianItem(item: IndexedItem): Boolean {
-        val combined = "${item.categoryName} ${item.response.name} ${item.response.url}"
-        if (containsAnyKeyword(combined, INDO_KEYWORDS)) return true
-        if (item.apiName.lowercase().contains("indo") && !isAnimeItem(item)) return true
-        return false
-    }
-
-    private fun isIndonesianCandidate(item: IndexedItem): Boolean {
-        if (isStrongIndonesianItem(item)) return true
-        if (item.apiLang.equals("id", ignoreCase = true) &&
-            !isAnimeItem(item) &&
-            item.response.type != TvType.AsianDrama &&
-            !containsAnyKeyword(item.categoryName, ASIAN_DRAMA_KEYWORDS)
+    private fun isAnimeProvider(apiName: String, apiMainUrl: String, apiTypes: Set<TvType>): Boolean {
+        val combined = "$apiName $apiMainUrl".lowercase()
+        if (ANIME_PROVIDER_HINTS.any { combined.contains(it) }) return true
+        if (apiTypes.isNotEmpty() && apiTypes.all {
+                it == TvType.Anime || it == TvType.AnimeMovie || it == TvType.OVA
+            }
         ) {
             return true
         }
         return false
+    }
+
+    private fun isAnimeItem(item: IndexedItem): Boolean {
+        if (isAnimeProvider(item.apiName, item.apiMainUrl, item.apiTypes)) return true
+        val type = item.response.type
+        if (type == TvType.Anime || type == TvType.AnimeMovie || type == TvType.OVA) return true
+        if (item.response is AnimeSearchResponse) return true
+        val catLower = item.categoryName.lowercase()
+        return catLower.contains("anime") || catLower.contains("donghua") || catLower.contains("ova")
+    }
+
+    /**
+     * Strict Indonesian movie/series check:
+     * NEVER classifies based on `api.lang == "id"`, and ALWAYS excludes Anime/Sub Ep items.
+     */
+    private fun isIndonesianFilmItem(item: IndexedItem): Boolean {
+        if (isAnimeItem(item)) return false
+        if (item.isFromIndoSearch) return true
+        val catLower = item.categoryName.lowercase()
+        if (catLower.contains("indonesia") ||
+            catLower.contains("indo") ||
+            catLower.contains("lokal") ||
+            catLower.contains("sinetron") ||
+            catLower.contains("ftv") ||
+            catLower.contains("sinema")
+        ) {
+            return true
+        }
+        val titleAndUrl = "${item.response.name} ${item.response.url}"
+        return containsAnyKeyword(titleAndUrl, INDO_KEYWORDS)
     }
 
     private fun isMovieItem(item: IndexedItem): Boolean {
@@ -734,7 +978,7 @@ class HomeViewModel : ViewModel() {
             HomeFilterChip.SHOWS -> isShowItem(item)
             HomeFilterChip.MOVIES -> isMovieItem(item)
             HomeFilterChip.ANIME -> isAnimeItem(item)
-            HomeFilterChip.INDONESIA -> isStrongIndonesianItem(item) || (item.isFromSearch && isIndonesianCandidate(item))
+            HomeFilterChip.INDONESIA -> isIndonesianFilmItem(item)
             HomeFilterChip.HORROR -> matchesGenre(item, HORROR_KEYWORDS)
             HomeFilterChip.COMEDY -> matchesGenre(item, COMEDY_KEYWORDS)
             HomeFilterChip.ROMANCE -> matchesGenre(item, ROMANCE_KEYWORDS)
@@ -745,8 +989,8 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun buildTop10International(pool: List<IndexedItem>): List<SearchResponse> {
-        val candidates = pool.filter { !isStrongIndonesianItem(it) }
-            .ifEmpty { pool }
+        val candidates = pool.filter { !isAnimeItem(it) && !isIndonesianFilmItem(it) }
+            .ifEmpty { pool.filter { !isAnimeItem(it) } }
         val sorted = candidates.sortedWith(
             compareByDescending<IndexedItem> { it.response.score?.toFloat(10) ?: 0f }
                 .thenByDescending { containsAnyKeyword(it.categoryName, TRENDING_KEYWORDS) }
@@ -755,12 +999,75 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun buildTop10Indonesian(pool: List<IndexedItem>): List<SearchResponse> {
-        val strong = pool.filter { isStrongIndonesianItem(it) }
-            .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }
-        val secondary = pool.filter { isIndonesianCandidate(it) && !isStrongIndonesianItem(it) }
-            .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }
-        val combined = interleaveByApi(strong) + interleaveByApi(secondary)
-        return deduplicateResponses(combined, limit = 10)
+        val indoItems = pool.filter { isIndonesianFilmItem(it) }
+        val sorted = indoItems.sortedWith(
+            compareByDescending<IndexedItem> { it.response.score?.toFloat(10) ?: 0f }
+                .thenByDescending { !it.isFromIndoSearch }
+        )
+        return deduplicateResponses(interleaveByApi(sorted), limit = 10)
+    }
+
+    private fun scoreSeedMatches(seed: SeedProfile, pool: List<IndexedItem>): List<IndexedItem> {
+        val seedNorm = normalizeTitle(seed.title)
+        return pool.mapNotNull { item ->
+            val itemNorm = normalizeTitle(item.response.name)
+            if (itemNorm.isNotEmpty() && itemNorm == seedNorm) return@mapNotNull null
+
+            val itemIsAnime = isAnimeItem(item)
+            // Strict isolation: Anime seeds only get Anime; non-anime seeds never get Anime
+            if (seed.origin == SeedOrigin.ANIME && !itemIsAnime) return@mapNotNull null
+            if (seed.origin != SeedOrigin.ANIME && itemIsAnime) return@mapNotNull null
+
+            var weight = 0
+            when (seed.origin) {
+                SeedOrigin.ANIME -> weight += 4
+                SeedOrigin.INDONESIA -> {
+                    if (isIndonesianFilmItem(item)) weight += 6
+                    else return@mapNotNull null
+                }
+                SeedOrigin.KOREAN_ASIAN -> {
+                    val isAsian = item.response.type == TvType.AsianDrama ||
+                        containsAnyKeyword("${item.apiName} ${item.categoryName} ${item.response.name}", ASIAN_DRAMA_KEYWORDS)
+                    if (isAsian) weight += 6 else weight += 1
+                }
+                SeedOrigin.GENERAL -> {
+                    if (!isIndonesianFilmItem(item)) weight += 2
+                }
+            }
+
+            if (seed.type != null && item.response.type == seed.type) {
+                weight += 3
+            }
+
+            val itemText = "${item.categoryName} ${item.response.name} ${item.response.url}".lowercase()
+            seed.genres.forEach { g ->
+                if (matchesFilter(item, g)) weight += 5
+            }
+            seed.tags.forEach { tag ->
+                if (tag.length >= 3 && itemText.contains(tag)) weight += 3
+            }
+
+            val minRequired = if (seed.genres.isNotEmpty() && seed.origin == SeedOrigin.GENERAL) 5 else 4
+            if (weight < minRequired) return@mapNotNull null
+
+            item to (weight + (item.response.score?.toFloat(10) ?: 0f))
+        }
+            .sortedByDescending { it.second }
+            .map { it.first }
+    }
+
+    private fun buildBecauseYouWatchedRows(pool: List<IndexedItem>): List<Pair<String, List<SearchResponse>>> {
+        if (activeSeedProfiles.isEmpty() || pool.isEmpty()) return emptyList()
+        val rows = mutableListOf<Pair<String, List<SearchResponse>>>()
+        for (seed in activeSeedProfiles.take(2)) {
+            val matched = scoreSeedMatches(seed, pool)
+            val deduped = deduplicateResponses(interleaveByApi(matched.take(40)) + matched, limit = 15)
+            if (deduped.size >= 4) {
+                rows.add("Karena kamu menonton ${seed.title}" to deduped)
+                if (rows.size >= 1) break // Keep Home clean with the strongest primary seed row
+            }
+        }
+        return rows
     }
 
     private fun buildCombinedHomepageRows(pool: List<IndexedItem>): LinkedHashMap<String, ExpandableHomepageList> {
@@ -783,35 +1090,48 @@ class HomeViewModel : ViewModel() {
 
         if (pool.isEmpty()) return orderedMap
 
+        // Baris 2: "Karena kamu menonton [Judul]" (hanya tampil jika ada riwayat/seed profil aktif)
+        buildBecauseYouWatchedRows(pool).forEach { (title, items) ->
+            addRow(title, items)
+        }
+
         val interleaved = interleaveByApi(pool)
 
-        // Baris 2: Top 10 Internasional Hari Ini
+        // Top 10 Internasional Hari Ini (non-anime, non-Indo)
         addRow(TOP_10_INTL_TITLE, buildTop10International(pool))
 
-        // Baris 3: Top 10 Film Indonesia Hari Ini
+        // Top 10 Film Indonesia Hari Ini (khusus film/series Indonesia non-anime)
         addRow(TOP_10_INDO_TITLE, buildTop10Indonesian(pool))
 
         // Minimal 10 baris kategori gabungan yang bervariasi
         val categorySpecs = listOf<Pair<String, (IndexedItem) -> Boolean>>(
-            "Sedang Tren Sekarang" to { containsAnyKeyword(it.categoryName, TRENDING_KEYWORDS) },
-            "Film Populer" to { isMovieItem(it) },
-            "Serial TV & Series Unggulan" to { isShowItem(it) && !isAnimeItem(it) },
-            "Film & Serial Indonesia" to { isIndonesianCandidate(it) },
+            "Sedang Tren Sekarang" to {
+                !isAnimeItem(it) && containsAnyKeyword(it.categoryName, TRENDING_KEYWORDS)
+            },
+            "Film Populer" to { !isAnimeItem(it) && isMovieItem(it) },
+            "Serial TV & Series Unggulan" to { !isAnimeItem(it) && isShowItem(it) },
+            "Film & Serial Indonesia" to { isIndonesianFilmItem(it) },
             "Anime & Donghua Pilihan" to { isAnimeItem(it) },
             "Drama Korea & Asia" to {
-                it.response.type == TvType.AsianDrama ||
-                    containsAnyKeyword("${it.apiName} ${it.categoryName}", ASIAN_DRAMA_KEYWORDS)
+                !isAnimeItem(it) && (
+                    it.response.type == TvType.AsianDrama ||
+                        containsAnyKeyword("${it.apiName} ${it.categoryName}", ASIAN_DRAMA_KEYWORDS)
+                    )
             },
-            "Aksi & Laga" to { matchesGenre(it, ACTION_KEYWORDS) },
-            "Horor & Misteri" to { matchesGenre(it, HORROR_KEYWORDS) },
+            "Aksi & Laga" to { !isAnimeItem(it) && matchesGenre(it, ACTION_KEYWORDS) },
+            "Horor & Misteri" to { !isAnimeItem(it) && matchesGenre(it, HORROR_KEYWORDS) },
             "Komedi & Romansa" to {
-                matchesGenre(it, COMEDY_KEYWORDS) || matchesGenre(it, ROMANCE_KEYWORDS)
+                !isAnimeItem(it) && (matchesGenre(it, COMEDY_KEYWORDS) || matchesGenre(it, ROMANCE_KEYWORDS))
             },
             "Sci-Fi, Fantasi & Thriller" to {
-                matchesGenre(it, THRILLER_KEYWORDS) || matchesGenre(it, SCIFI_FANTASY_KEYWORDS)
+                !isAnimeItem(it) && (matchesGenre(it, THRILLER_KEYWORDS) || matchesGenre(it, SCIFI_FANTASY_KEYWORDS))
             },
-            "Rekomendasi Rating Tertinggi" to { (it.response.score?.toFloat(10) ?: 0f) >= 7.0f },
-            "Baru Dirilis & Update Terbaru" to { containsAnyKeyword(it.categoryName, LATEST_KEYWORDS) },
+            "Rekomendasi Rating Tertinggi" to {
+                !isAnimeItem(it) && (it.response.score?.toFloat(10) ?: 0f) >= 7.0f
+            },
+            "Baru Dirilis & Update Terbaru" to {
+                !isAnimeItem(it) && containsAnyKeyword(it.categoryName, LATEST_KEYWORDS)
+            },
         )
 
         var categoryRowCount = 0
@@ -829,8 +1149,8 @@ class HomeViewModel : ViewModel() {
             }
         }
 
-        // Tambah kategori mentah dari masing-masing sumber bila masih perlu variasi
-        val groupedByCategory = pool.groupBy { it.categoryName.trim() }
+        // Tambah kategori mentah dari sumber non-anime bila masih perlu variasi
+        val groupedByCategory = pool.filterNot { isAnimeItem(it) }.groupBy { it.categoryName.trim() }
         for ((catName, items) in groupedByCategory) {
             if (catName.isBlank() || orderedMap.containsKey(catName)) continue
             val deduped = deduplicateResponses(interleaveByApi(items), limit = 20)
@@ -842,7 +1162,8 @@ class HomeViewModel : ViewModel() {
         }
 
         // Pastikan selalu tersedia minimal 10 baris kategori gabungan jika item mencukupi
-        if (categoryRowCount < MIN_COMBINED_CATEGORY_ROWS && interleaved.isNotEmpty()) {
+        val nonAnimeInterleaved = interleaved.filterNot { isAnimeItem(it) }.ifEmpty { interleaved }
+        if (categoryRowCount < MIN_COMBINED_CATEGORY_ROWS && nonAnimeInterleaved.isNotEmpty()) {
             val fillerNames = listOf(
                 "Pilihan Editor",
                 "Tontonan Akhir Pekan",
@@ -855,21 +1176,41 @@ class HomeViewModel : ViewModel() {
                 "Jelajahi Lebih Banyak",
                 "Pilihan Reflix"
             )
-            val chunkSize = maxOf(6, minOf(18, interleaved.size / 3))
+            val chunkSize = maxOf(6, minOf(18, nonAnimeInterleaved.size / 3))
             var offset = 0
             for (filler in fillerNames) {
                 if (categoryRowCount >= MIN_COMBINED_CATEGORY_ROWS) break
-                val rotated = (interleaved.drop(offset) + interleaved.take(offset))
+                val rotated = nonAnimeInterleaved.drop(offset) + nonAnimeInterleaved.take(offset)
                 val items = deduplicateResponses(rotated, limit = chunkSize)
                 if (items.isNotEmpty() && !orderedMap.containsKey(filler)) {
                     addRow(filler, items)
                     categoryRowCount++
-                    offset = (offset + chunkSize / 2) % interleaved.size
+                    offset = (offset + maxOf(1, chunkSize / 2)) % nonAnimeInterleaved.size
                 }
             }
         }
 
         return orderedMap
+    }
+
+    private fun getFilteredCandidates(
+        activeFilters: Set<HomeFilterChip>,
+        pool: List<IndexedItem>
+    ): List<IndexedItem> {
+        val excludeAnime = activeFilters.contains(HomeFilterChip.INDONESIA) &&
+            !activeFilters.contains(HomeFilterChip.ANIME)
+        val safePool = if (excludeAnime) pool.filterNot { isAnimeItem(it) } else pool
+
+        val strictMatches = safePool.filter { item ->
+            activeFilters.all { chip -> matchesFilter(item, chip) }
+        }
+        val searchBoostMatches = safePool.filter { item ->
+            if (!item.isFromSearch) return@filter false
+            if (activeFilters.contains(HomeFilterChip.ANIME) && !isAnimeItem(item)) return@filter false
+            if (activeFilters.contains(HomeFilterChip.INDONESIA) && !isIndonesianFilmItem(item)) return@filter false
+            activeFilters.any { chip -> matchesFilter(item, chip) || chip.isGenre }
+        }
+        return interleaveByApi((strictMatches + searchBoostMatches).distinctBy { it.response.url })
     }
 
     private fun buildFilteredRows(
@@ -879,13 +1220,7 @@ class HomeViewModel : ViewModel() {
         val orderedMap = LinkedHashMap<String, ExpandableHomepageList>()
         val filterTitle = activeFilters.joinToString(" + ") { it.label }
 
-        val strictMatches = pool.filter { item ->
-            activeFilters.all { chip -> matchesFilter(item, chip) }
-        }
-        val searchBoostMatches = pool.filter { item ->
-            item.isFromSearch && activeFilters.any { chip -> matchesFilter(item, chip) || chip.isGenre }
-        }
-        val combinedStrict = interleaveByApi((strictMatches + searchBoostMatches).distinctBy { it.response.url })
+        val combinedStrict = getFilteredCandidates(activeFilters, pool)
 
         val primaryResponses = deduplicateResponses(combinedStrict, limit = 30)
         if (primaryResponses.isNotEmpty()) {
@@ -896,7 +1231,6 @@ class HomeViewModel : ViewModel() {
             )
         }
 
-        // Breakdown Film vs Serial jika tidak dikunci ke salah satu
         if (!activeFilters.contains(HomeFilterChip.SHOWS)) {
             val moviesOnly = deduplicateResponses(combinedStrict.filter { isMovieItem(it) }, limit = 24)
             if (moviesOnly.isNotEmpty()) {
@@ -919,7 +1253,7 @@ class HomeViewModel : ViewModel() {
             }
         }
 
-        // Breakdown per sumber ekstensi
+        // Breakdown per sumber ekstensi (sudah otomatis bebas ekstensi Anime saat filter Indonesia)
         combinedStrict.groupBy { it.apiName }.forEach { (sourceName, items) ->
             val deduped = deduplicateResponses(items, limit = 20)
             if (deduped.size >= 3) {
@@ -932,9 +1266,11 @@ class HomeViewModel : ViewModel() {
             }
         }
 
-        // Jika hasil ketat sedikit, tambahkan rekomendasi yang cocok dengan salah satu chip aktif
         if (primaryResponses.size < 6 && activeFilters.size > 1) {
-            val partialMatches = pool.filter { item ->
+            val excludeAnime = activeFilters.contains(HomeFilterChip.INDONESIA) &&
+                !activeFilters.contains(HomeFilterChip.ANIME)
+            val safePool = if (excludeAnime) pool.filterNot { isAnimeItem(it) } else pool
+            val partialMatches = safePool.filter { item ->
                 activeFilters.any { chip -> matchesFilter(item, chip) }
             }
             val partialList = deduplicateResponses(interleaveByApi(partialMatches), limit = 24)
@@ -950,14 +1286,83 @@ class HomeViewModel : ViewModel() {
         return orderedMap
     }
 
+    private fun getCombinedAllSourcesPool(): List<IndexedItem> {
+        return synchronized(indexedItemsLock) {
+            (multiSourceIndexedItems + indoSeedIndexedItems + becauseYouWatchedSearchItems).toList()
+        }
+    }
+
     private fun getActiveIndexedPool(): List<IndexedItem> {
         return synchronized(indexedItemsLock) {
             val base = if (_apiName.value == allSourcesApi.name || multiSourceIndexedItems.isNotEmpty()) {
-                multiSourceIndexedItems
+                multiSourceIndexedItems + indoSeedIndexedItems + becauseYouWatchedSearchItems
             } else {
                 singleSourceIndexedItems
             }
             (base + filterSearchIndexedItems).toList()
+        }
+    }
+
+    private fun updateDynamicHeroBanner() {
+        val activeFilters = _selectedFilters.value.orEmpty()
+        val pool = getActiveIndexedPool()
+        if (pool.isEmpty()) return
+
+        val heroCandidates: List<SearchResponse> = if (activeFilters.isNotEmpty()) {
+            val filtered = getFilteredCandidates(activeFilters, pool)
+                .sortedByDescending { it.response.score?.toFloat(10) ?: 0f }
+            deduplicateResponses(interleaveByApi(filtered.take(30)) + filtered, limit = HERO_BANNER_LIMIT)
+        } else {
+            val seedPicks = activeSeedProfiles.firstOrNull()?.let { seed ->
+                scoreSeedMatches(seed, pool).take(12)
+            }.orEmpty()
+            val popularPicks = interleaveByApi(
+                pool.filterNot { isAnimeItem(it) }.ifEmpty { pool }
+            ).sortedByDescending {
+                (it.response.score?.toFloat(10) ?: 0f) +
+                    if (containsAnyKeyword(it.categoryName, TRENDING_KEYWORDS + LATEST_KEYWORDS)) 1.5f else 0f
+            }
+            val combined = seedPicks.take(4) + popularPicks
+            deduplicateResponses(combined, limit = HERO_BANNER_LIMIT)
+        }
+
+        if (heroCandidates.isEmpty()) return
+
+        val randomPool = context?.filterSearchResultByFilmQuality(heroCandidates) ?: heroCandidates
+        currentShuffledList = randomPool
+        _randomItems.postValue(randomPool)
+
+        val instantPreviews = heroCandidates.map {
+            LoadResponsePreview(
+                name = it.name,
+                url = it.url,
+                apiName = it.apiName,
+                type = it.type ?: TvType.Others,
+                posterUrl = it.posterUrl,
+                posterHeaders = it.posterHeaders,
+                score = it.score
+            )
+        }
+
+        previewResponses.clear()
+        previewResponsesAdded.clear()
+        _preview.postValue(Resource.Success(false to instantPreviews))
+
+        heroEnrichJob?.cancel()
+        heroEnrichJob = viewModelScope.launchSafe {
+            val enriched = mutableListOf<LoadResponse>()
+            val addedUrls = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+            if (updatePreviewResponses(enriched, addedUrls, heroCandidates, HERO_BANNER_LIMIT) > 0) {
+                previewResponses.clear()
+                previewResponses.addAll(enriched)
+                previewResponsesAdded.clear()
+                previewResponsesAdded.addAll(addedUrls)
+                _preview.postValue(Resource.Success(false to enriched.toList()))
+                if (activeFilters.isEmpty()) {
+                    val apiKey = _apiName.value ?: allSourcesApi.name
+                    setKey("$apiKey/$HOME_BANNER_CACHE", enriched.toList())
+                }
+            }
         }
     }
 
@@ -974,9 +1379,8 @@ class HomeViewModel : ViewModel() {
         }
 
         if (isAllSources) {
-            val pool = synchronized(indexedItemsLock) { multiSourceIndexedItems.toList() }
+            val pool = getCombinedAllSourcesPool()
             if (pool.isEmpty()) {
-                // Keep cached rows while network fetch is still running; prepend Resume Watching if present
                 val ordered = LinkedHashMap<String, ExpandableHomepageList>()
                 if (resumeWatchingItems.isNotEmpty()) {
                     ordered[RESUME_WATCHING_TITLE] = ExpandableHomepageList(
@@ -1013,6 +1417,13 @@ class HomeViewModel : ViewModel() {
                 )
             }
             if (singlePool.isNotEmpty()) {
+                buildBecauseYouWatchedRows(singlePool).forEach { (title, items) ->
+                    ordered[title] = ExpandableHomepageList(
+                        HomePageList(title, items, isHorizontalImages = false),
+                        1,
+                        false
+                    )
+                }
                 val top10Intl = buildTop10International(singlePool)
                 if (top10Intl.isNotEmpty()) {
                     ordered[TOP_10_INTL_TITLE] = ExpandableHomepageList(
@@ -1031,7 +1442,11 @@ class HomeViewModel : ViewModel() {
                 }
             }
             expandable.forEach { (k, v) ->
-                if (k != RESUME_WATCHING_TITLE && k != TOP_10_INTL_TITLE && k != TOP_10_INDO_TITLE) {
+                if (k != RESUME_WATCHING_TITLE &&
+                    k != TOP_10_INTL_TITLE &&
+                    k != TOP_10_INDO_TITLE &&
+                    !k.startsWith("Karena kamu menonton ")
+                ) {
                     ordered[k] = v
                 }
             }
@@ -1048,6 +1463,7 @@ class HomeViewModel : ViewModel() {
         }
         _selectedFilters.value = emptySet()
         rebuildDisplayedRows()
+        updateDynamicHeroBanner()
     }
 
     fun toggleFilterChip(chip: HomeFilterChip) {
@@ -1071,11 +1487,13 @@ class HomeViewModel : ViewModel() {
                 filterSearchIndexedItems.clear()
             }
             rebuildDisplayedRows()
+            updateDynamicHeroBanner()
             return
         }
 
-        // Immediate local filtering first
+        // Immediate local filtering & hero update first
         rebuildDisplayedRows()
+        updateDynamicHeroBanner()
 
         // Launch parallel multi-source search to enrich combo/genre filters
         val queries = buildSearchQueriesForChips(updated)
@@ -1086,6 +1504,7 @@ class HomeViewModel : ViewModel() {
             val prioritizedApis = prioritizeApisForChips(installed, updated)
             if (prioritizedApis.isEmpty()) return@ioSafe
 
+            val isIndoSearch = updated.contains(HomeFilterChip.INDONESIA)
             val searchResults = withContext(Dispatchers.IO) {
                 coroutineScope {
                     prioritizedApis.map { api ->
@@ -1103,9 +1522,11 @@ class HomeViewModel : ViewModel() {
                                                         response = item,
                                                         categoryName = q,
                                                         apiName = api.name,
+                                                        apiMainUrl = api.mainUrl,
                                                         apiLang = api.lang,
                                                         apiTypes = api.supportedTypes,
-                                                        isFromSearch = true
+                                                        isFromSearch = true,
+                                                        isFromIndoSearch = isIndoSearch
                                                     )
                                                 )
                                             }
@@ -1128,6 +1549,7 @@ class HomeViewModel : ViewModel() {
                     filterSearchIndexedItems.addAll(searchResults)
                 }
                 rebuildDisplayedRows()
+                updateDynamicHeroBanner()
             }
         }
     }
@@ -1174,20 +1596,16 @@ class HomeViewModel : ViewModel() {
 
     private fun prioritizeApisForChips(apis: List<MainAPI>, chips: Set<HomeFilterChip>): List<MainAPI> {
         return when {
-            chips.contains(HomeFilterChip.ANIME) -> {
-                val animeApis = apis.filter {
-                    it.supportedTypes.any { t -> t == TvType.Anime || t == TvType.AnimeMovie || t == TvType.OVA } ||
-                        containsAnyKeyword(it.name, ANIME_PROVIDER_HINTS)
-                }
-                animeApis.ifEmpty { apis }
+            chips.contains(HomeFilterChip.ANIME) && !chips.contains(HomeFilterChip.INDONESIA) -> {
+                apis.filter { isAnimeProvider(it.name, it.mainUrl, it.supportedTypes) }
+                    .ifEmpty { apis }
             }
-            chips.contains(HomeFilterChip.INDONESIA) -> {
-                val indoApis = apis.filter {
-                    it.lang.equals("id", ignoreCase = true) || it.name.lowercase().contains("indo")
-                }
-                indoApis.ifEmpty { apis }
+            chips.contains(HomeFilterChip.INDONESIA) && !chips.contains(HomeFilterChip.ANIME) -> {
+                // Strictly exclude all Anime sub Indo providers from Indonesia queries
+                apis.filterNot { isAnimeProvider(it.name, it.mainUrl, it.supportedTypes) }
             }
-            else -> apis
+            else -> apis.filterNot { isAnimeProvider(it.name, it.mainUrl, it.supportedTypes) }
+                .ifEmpty { apis }
         }
     }
 
@@ -1201,7 +1619,7 @@ class HomeViewModel : ViewModel() {
             singleSourceIndexedItems.clear()
         }
 
-        loadResumeWatchingInternal()
+        loadResumeWatchingAndSeeds()
 
         if (currentRepo.hasMainPage != true) {
             _page.postValue(Resource.Success(emptyMap()))
@@ -1211,7 +1629,6 @@ class HomeViewModel : ViewModel() {
 
         loadCache(api.name)
 
-        // cancel the current preview expand as that is no longer relevant
         addJob?.cancel()
 
         val mainPageData = currentRepo.mainPage
@@ -1267,7 +1684,6 @@ class HomeViewModel : ViewModel() {
         }
 
         val allItems = mutableListOf<SearchResponse>()
-        var previewJob: Job? = null
         val syncLock = Any()
         var lastFailure: Resource.Failure? = null
 
@@ -1290,6 +1706,7 @@ class HomeViewModel : ViewModel() {
                                             response = sr,
                                             categoryName = list.name,
                                             apiName = api.name,
+                                            apiMainUrl = api.mainUrl,
                                             apiLang = api.lang,
                                             apiTypes = api.supportedTypes
                                         )
@@ -1323,6 +1740,13 @@ class HomeViewModel : ViewModel() {
 
                         val currentPool = synchronized(indexedItemsLock) { singleSourceIndexedItems.toList() }
                         if (currentPool.isNotEmpty()) {
+                            buildBecauseYouWatchedRows(currentPool).forEach { (title, items) ->
+                                orderedMap[title] = ExpandableHomepageList(
+                                    HomePageList(title, items, isHorizontalImages = false),
+                                    1,
+                                    false
+                                )
+                            }
                             val top10Intl = buildTop10International(currentPool)
                             if (top10Intl.isNotEmpty()) {
                                 orderedMap[TOP_10_INTL_TITLE] = ExpandableHomepageList(
@@ -1367,59 +1791,7 @@ class HomeViewModel : ViewModel() {
 
                         allItems.addAll(newItems)
                         if (allItems.isNotEmpty()) {
-                            val distinctItems = allItems.distinctBy { it.url }
-                            val shuffledList = distinctItems.shuffled()
-                            val randomItems =
-                                context?.filterSearchResultByFilmQuality(shuffledList)
-                                    ?: shuffledList
-                            currentShuffledList = randomItems
-                            _randomItems.postValue(randomItems)
-
-                            val previews = randomItems.take(10).map {
-                                LoadResponsePreview(
-                                    name = it.name,
-                                    url = it.url,
-                                    apiName = it.apiName,
-                                    type = it.type ?: TvType.Others,
-                                    posterUrl = it.posterUrl,
-                                    posterHeaders = it.posterHeaders,
-                                    score = it.score
-                                )
-                            }
-
-                            if (previewJob == null && previewResponses.isEmpty()) {
-                                _preview.postValue(Resource.Success(true to previews))
-                            }
-
-                            if (previewJob == null) {
-                                previewJob = viewModelScope.launchSafe {
-                                    if (updatePreviewResponses(
-                                            previewResponses,
-                                            previewResponsesAdded,
-                                            currentShuffledList,
-                                            5
-                                        ) > 0
-                                    ) {
-                                        val data =
-                                            (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
-                                        _preview.postValue(Resource.Success(data))
-                                        setKey(bannerCacheKey, previewResponses.toList())
-                                    }
-
-                                    if (updatePreviewResponses(
-                                            previewResponses,
-                                            previewResponsesAdded,
-                                            currentShuffledList,
-                                            5
-                                        ) > 0
-                                    ) {
-                                        val data =
-                                            (previewResponsesAdded.size < currentShuffledList.size) to previewResponses
-                                        _preview.postValue(Resource.Success(data))
-                                        setKey(bannerCacheKey, previewResponses.toList())
-                                    }
-                                }
-                            }
+                            updateDynamicHeroBanner()
                         }
                     }
                 }
@@ -1570,7 +1942,6 @@ class HomeViewModel : ViewModel() {
         loadResult(load.response.url, load.response.apiName, load.response.name, load.action)
     }
 
-    // only save the key if it is from UI, as we don't want internal functions changing the setting
     fun loadAndCancel(
         preferredApiName: String?,
         forceReload: Boolean = true,
