@@ -151,7 +151,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         // === My Reflix header ===
         fun updateProfileName(account: DataStoreHelper.Account?) {
-            binding.my_reflix_profile_name.text = account?.name
+            binding.myReflixProfileName.text = account?.name
                 ?: DataStoreHelper.accounts
                     .firstOrNull { it.keyIndex == DataStoreHelper.selectedKeyIndex }
                     ?.name ?: getString(R.string.account)
@@ -162,13 +162,13 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             updateProfileName(account)
         }
 
-        binding.my_reflix_profile_switcher.setOnClickListener {
+        binding.myReflixProfileSwitcher.setOnClickListener {
             activity?.showAccountSelectLinear()
         }
-        binding.my_reflix_settings.setOnClickListener {
+        binding.myReflixSettings.setOnClickListener {
             activity?.navigate(R.id.navigation_settings)
         }
-        binding.my_reflix_downloads_card.setOnClickListener {
+        binding.myReflixDownloadsCard.setOnClickListener {
             activity?.navigate(R.id.navigation_downloads)
         }
 
