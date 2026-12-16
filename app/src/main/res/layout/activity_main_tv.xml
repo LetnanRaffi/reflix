@@ -57,20 +57,15 @@
 
         </com.google.android.material.navigationrail.NavigationRailView>
 
-        <com.google.android.material.bottomnavigation.BottomNavigationView
+        <include
             android:id="@+id/nav_view"
+            layout="@layout/floating_glass_navbar"
             android:layout_width="0dp"
-            android:layout_height="@dimen/nav_view_height"
-            android:background="?attr/primaryGrayBackground"
+            android:layout_height="wrap_content"
             android:visibility="gone"
-            app:itemIconTint="@color/item_select_color"
-            app:itemTextColor="@color/item_select_color"
-            app:labelVisibilityMode="unlabeled"
-
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintLeft_toLeftOf="parent"
-            app:layout_constraintRight_toRightOf="parent"
-            app:menu="@menu/bottom_nav_menu" />
+            app:layout_constraintRight_toRightOf="parent" />
 
         <LinearLayout
             android:id="@+id/cast_mini_controller_holder"

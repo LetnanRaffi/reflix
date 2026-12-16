@@ -1,11 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:background="?attr/primaryBlackBackground"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="#000000">
 
+    <!-- Full-bleed featured poster backdrop -->
+    <ImageView
+        android:id="@+id/profile_backdrop"
+        android:layout_width="match_parent"
+        android:layout_height="420dp"
+        android:layout_gravity="top"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/profile_backdrop_placeholder" />
+
+    <!-- Fade backdrop into solid black toward middle -->
+    <View
+        android:id="@+id/profile_backdrop_gradient"
+        android:layout_width="match_parent"
+        android:layout_height="420dp"
+        android:layout_gravity="top"
+        android:background="@drawable/profile_backdrop_gradient" />
+
+    <!-- Hidden compat edit button (legacy id used by Activity) -->
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/edit_account_button"
         android:layout_width="40dp"
@@ -13,37 +32,56 @@
         android:layout_gravity="end|top"
         android:layout_marginTop="40dp"
         android:layout_marginEnd="16dp"
-        android:src="@drawable/ic_baseline_edit_24"
-        android:focusable="true"
-        android:nextFocusDown="@id/account_recycler_view"
         android:background="?attr/selectableItemBackgroundBorderless"
         android:contentDescription="@string/manage_accounts"
+        android:focusable="true"
+        android:nextFocusDown="@id/account_recycler_view"
+        android:src="@drawable/ic_baseline_edit_24"
+        android:visibility="gone"
         app:tint="@color/player_on_button_tv_attr" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingTop="36dp"
-        android:gravity="center">
+        android:paddingHorizontal="20dp"
+        android:paddingTop="56dp">
+
+        <TextView
+            android:id="@+id/profile_logo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-black"
+            android:letterSpacing="0.08"
+            android:text="REFLIX"
+            android:textColor="#E50914"
+            android:textSize="28sp"
+            android:textStyle="bold" />
 
         <TextView
             android:id="@+id/title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/select_an_account"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:layout_marginTop="16dp"
-            android:layout_marginBottom="16dp" />
+            android:layout_marginTop="120dp"
+            android:layout_marginBottom="24dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:text="@string/choose_your_profile"
+            android:textColor="#FFFFFF"
+            android:textSize="30sp"
+            android:textStyle="bold" />
 
         <com.lagradost.cloudstream3.ui.AutofitRecyclerView
             android:id="@+id/account_recycler_view"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="center_horizontal"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp" />
-
+            android:clipToPadding="false"
+            android:paddingHorizontal="8dp"
+            android:paddingBottom="24dp"
+            tools:itemCount="4"
+            tools:listitem="@layout/account_list_item" />
     </LinearLayout>
+
 </FrameLayout>

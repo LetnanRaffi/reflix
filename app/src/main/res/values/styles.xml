@@ -1084,6 +1084,11 @@
         <item name="cornerSize">50%</item>
     </style>
 
+    <style name="QuickInfoCardShape">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">14dp</item>
+    </style>
+
     <style name="PlayUnderlayProgress">
         <item name="shapeAppearanceOverlay">@style/RoundedImageView</item>
         <item name="android:scaleType">center</item>

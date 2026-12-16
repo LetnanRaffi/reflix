@@ -8,21 +8,23 @@
     android:background="?attr/primaryBlackBackground"
     android:orientation="vertical">
 
-    <View
-        android:id="@+id/home_none_padding"
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/home_hero_card"
         android:layout_width="match_parent"
-        android:layout_height="0dp" />
-
-    <FrameLayout
-        android:id="@+id/home_preview_viewpager_text"
-        android:layout_width="match_parent"
-        android:layout_height="440dp"
-        android:minHeight="440dp">
+        android:layout_height="470dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="12dp"
+        app:cardBackgroundColor="@color/bg_surface"
+        app:cardCornerRadius="16dp"
+        app:cardElevation="0dp"
+        app:strokeColor="@color/border_hairline"
+        app:strokeWidth="1dp">
 
         <FrameLayout
+            android:id="@+id/home_preview_viewpager_text"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="?attr/primaryBlackBackground">
+            android:layout_height="match_parent">
 
             <com.facebook.shimmer.ShimmerFrameLayout
                 android:id="@+id/home_banner_shimmer"
@@ -59,186 +61,70 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:orientation="horizontal"
-                android:visibility="gone">
+                android:visibility="gone" />
 
-            </androidx.viewpager2.widget.ViewPager2>
-        </FrameLayout>
-
-        <LinearLayout
-            android:id="@+id/home_padding"
-            android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="0dp">
-
-
-            <androidx.appcompat.widget.SearchView
-                android:id="@+id/home_search"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:editTextColor="@color/white"
-                android:gravity="center_vertical"
-                android:iconifiedByDefault="true"
-                android:nextFocusRight="@id/home_head_profile_padding"
-                android:padding="0dp"
-                android:textColor="@color/white"
-                android:textColorHint="@color/white"
-                app:closeIcon="@drawable/ic_baseline_close_24"
-                app:iconifiedByDefault="true"
-                app:queryBackground="@color/transparent"
-                app:queryHint="@string/search_hint"
-                app:searchIcon="@drawable/search_icon"
-                tools:ignore="RtlSymmetry" />
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="260dp"
+                android:layout_gravity="bottom"
+                android:background="@drawable/bg_hero_bottom_gradient" />
 
             <LinearLayout
-                android:id="@+id/home_head_profile_padding"
-                android:layout_width="50dp"
-                android:layout_height="50dp"
-                android:clickable="true"
-                android:focusable="true"
-                android:foreground="@drawable/rounded_select_ripple"
-                android:gravity="center"
-                android:nextFocusLeft="@id/home_search"
-                android:orientation="horizontal">
-
-                <androidx.cardview.widget.CardView
-                    android:id="@+id/home_head_profile_card"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_gravity="center"
-                    android:background="@color/transparent"
-                    android:focusable="true"
-                    android:foreground="@drawable/outline_big_15_gray"
-                    app:cardCornerRadius="20dp">
-
-                    <ImageView
-                        android:id="@+id/home_head_profile_pic"
-                        android:layout_width="match_parent"
-                        android:layout_height="match_parent"
-                        android:contentDescription="@string/account"
-                        android:scaleType="centerCrop"
-                        tools:src="@drawable/profile_bg_orange" />
-                </androidx.cardview.widget.CardView>
-            </LinearLayout>
-        </LinearLayout>
-
-        <!--
-                        <TextView
-                            android:visibility="gone"
-                            android:id="@+id/test_search"
-                            android:background="?android:attr/selectableItemBackgroundBorderless"
-                            android:layout_gravity="start"
-                            android:gravity="center"
-
-                            android:textSize="20dp"
-                            android:layout_margin="20dp"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="@string/search"
-                            android:textColor="@color/white"
-                            app:drawableLeftCompat="@drawable/search_icon"
-                            app:tint="@color/white" />
-        -->
-
-        <LinearLayout
-            android:id="@+id/home_preview_title_holder"
-            android:layout_width="match_parent"
-            android:layout_height="70dp"
-            android:layout_gravity="bottom"
-            android:gravity="center"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/home_preview_bookmark"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                android:id="@+id/home_preview_title_holder"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:gravity="center"
-                android:text="@string/none"
-                android:textSize="12sp"
-                android:textColor="?attr/white"
-                app:drawableTint="?attr/white"
-                app:drawableTopCompat="@drawable/ic_baseline_add_24"
-                app:tint="?attr/white" />
+                android:layout_gravity="bottom"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:paddingHorizontal="16dp"
+                android:paddingBottom="16dp">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/home_preview_play"
-                style="@style/WhiteButton"
-                android:layout_width="0dp"
-                android:layout_weight="1.5"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:layout_marginHorizontal="10dp"
-                android:text="@string/home_play"
-                android:textColor="@color/black"
-                app:backgroundTint="@color/white"
-                app:iconTint="@color/black"
-                app:icon="@drawable/ic_baseline_play_arrow_24" />
-
-            <TextView
-                android:id="@+id/home_preview_info"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
-                android:gravity="center"
-                android:text="@string/home_info"
-                android:textSize="12sp"
-                android:textColor="?attr/white"
-                app:drawableTint="?attr/white"
-                app:drawableTopCompat="@drawable/ic_outline_info_24"
-                app:tint="?attr/white" />
-
-        </LinearLayout>
-
-    </FrameLayout>
-
-    <LinearLayout
-        android:id="@+id/alternative_account_padding"
-        android:layout_width="match_parent"
-        android:layout_height="50dp"
-        android:gravity="end"
-        android:orientation="horizontal"
-        android:paddingHorizontal="0dp">
-
-        <LinearLayout
-            android:id="@+id/alternate_home_head_profile_padding"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:foreground="@drawable/rounded_select_ripple"
-            android:gravity="center"
-            android:nextFocusLeft="@id/home_search"
-            android:orientation="horizontal">
-
-            <androidx.cardview.widget.CardView
-                android:id="@+id/alternate_home_head_profile_card"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
-                android:layout_gravity="center"
-                android:background="@color/transparent"
-                android:focusable="true"
-                android:foreground="@drawable/outline_big_15_gray"
-                app:cardCornerRadius="20dp">
-
-                <ImageView
-                    android:id="@+id/alternate_home_head_profile_pic"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/home_preview_play"
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:contentDescription="@string/account"
-                    android:scaleType="centerCrop"
-                    tools:src="@drawable/profile_bg_orange" />
-            </androidx.cardview.widget.CardView>
-        </LinearLayout>
-    </LinearLayout>
+                    android:layout_height="44dp"
+                    android:layout_marginBottom="8dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="@string/home_play"
+                    android:textAllCaps="false"
+                    android:textColor="@color/black"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/white"
+                    app:cornerRadius="6dp"
+                    app:icon="@drawable/ic_baseline_play_arrow_24"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconTint="@color/black" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/home_preview_bookmark"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="@string/my_list"
+                    android:textAllCaps="false"
+                    android:textColor="@color/white"
+                    android:textSize="15sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/btn_secondary_bg"
+                    app:cornerRadius="6dp"
+                    app:icon="@drawable/ic_baseline_add_24"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconTint="@color/white"
+                    app:strokeWidth="0dp" />
+
+                <View
+                    android:id="@+id/home_preview_info"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </FrameLayout>
+    </com.google.android.material.card.MaterialCardView>
 
     <LinearLayout
         android:id="@+id/home_bookmarked_holder"
@@ -250,7 +136,6 @@
 
         <FrameLayout
             android:id="@+id/home_bookmark_parent_item_title"
-
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="?android:attr/selectableItemBackground">
@@ -260,14 +145,12 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="50dp"
                 android:fadingEdge="horizontal"
-
                 android:nextFocusLeft="@id/nav_rail_view"
                 android:nextFocusUp="@id/home_preview_play"
                 android:nextFocusForward="@id/home_bookmarked_child_recyclerview"
-                android:paddingStart="12dp"
+                android:paddingStart="16dp"
                 android:paddingTop="5dp"
                 android:paddingEnd="12dp"
-
                 android:paddingBottom="5dp"
                 android:requiresFadingEdge="horizontal">
 
@@ -281,7 +164,6 @@
                         style="@style/ChipFilled"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-
                         android:nextFocusLeft="@id/nav_rail_view"
                         android:nextFocusRight="@id/home_plan_to_watch_btt"
                         android:text="@string/type_watching" />
@@ -291,7 +173,6 @@
                         style="@style/ChipFilled"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-
                         android:nextFocusLeft="@id/home_type_watching_btt"
                         android:nextFocusRight="@id/home_type_on_hold_btt"
                         android:text="@string/type_plan_to_watch" />
@@ -301,7 +182,6 @@
                         style="@style/ChipFilled"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-
                         android:nextFocusLeft="@id/home_plan_to_watch_btt"
                         android:nextFocusRight="@id/home_type_dropped_btt"
                         android:text="@string/type_on_hold" />
@@ -311,7 +191,6 @@
                         style="@style/ChipFilled"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-
                         android:nextFocusLeft="@id/home_type_on_hold_btt"
                         android:nextFocusRight="@id/home_type_completed_btt"
                         android:text="@string/type_dropped" />
@@ -320,7 +199,6 @@
                         android:id="@+id/home_type_completed_btt"
                         style="@style/ChipFilled"
                         android:layout_width="wrap_content"
-
                         android:layout_height="wrap_content"
                         android:nextFocusLeft="@id/home_type_dropped_btt"
                         android:text="@string/type_completed" />
@@ -332,7 +210,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
                 android:layout_gravity="end"
-                android:layout_marginEnd="12dp"
+                android:layout_marginEnd="16dp"
                 android:contentDescription="@string/home_more_info"
                 android:src="@drawable/ic_baseline_arrow_forward_24"
                 app:drawableTint="?attr/white" />
@@ -345,7 +223,8 @@
             android:clipToPadding="false"
             android:descendantFocusability="afterDescendants"
             android:orientation="horizontal"
-            android:paddingHorizontal="5dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="8dp"
             app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
             tools:listitem="@layout/home_result_grid" />
     </LinearLayout>

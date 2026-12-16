@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.core.view.isGone
 import androidx.preference.PreferenceManager
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.R
@@ -112,7 +113,7 @@ open class HomeChildItemAdapter(
                 ?.getInt(context.getString(R.string.poster_size_key), 0) ?: 0
             // Scale by +10% per step
             val mul = 1.0f + scale * 0.1f
-            minPosterSize = (114.toPx.toFloat() * mul).toInt()
+            minPosterSize = (120.toPx.toFloat() * mul).toInt()
             maxPosterSize = (180.toPx.toFloat() * mul).toInt()
         }
 
@@ -154,7 +155,16 @@ open class HomeChildItemAdapter(
             clickCallback = { click ->
                 // ok, so here we hijack the callback to fix the focus
                 when (click.action) {
-                    SEARCH_ACTION_LOAD -> (holder as? HomeScrollViewHolderState)?.wasFocused = true
+                    SEARCH_ACTION_LOAD -> {
+                        (holder as? HomeScrollViewHolderState)?.wasFocused = true
+                        // Netflix-style: show Quick Info preview before the full
+                        // detail page on touch devices. TV/emulator keeps the
+                        // original immediate-load behavior for D-pad focus.
+                        if (!isLayout(TV or EMULATOR) && holder.itemView.isInTouchMode) {
+                            showQuickInfoPreview(click)
+                            return@bind
+                        }
+                    }
                 }
                 clickCallback(click)
             },
@@ -165,6 +175,29 @@ open class HomeChildItemAdapter(
             nextFocusDown
         )
 
+        (holder.view as? HomeResultGridBinding)?.apply {
+            imageText.isGone = true
+            titleShadow.isGone = true
+            episodeText.isGone = true
+        }
+
         holder.itemView.tag = position
+    }
+
+    /** Shows the Netflix-style Quick Info bottom sheet for the tapped poster. */
+    private fun showQuickInfoPreview(callback: SearchClickCallback) {
+        val view = callback.view
+        val context = view.context
+        val activity = context?.let { ctx ->
+            var c: android.content.Context? = ctx
+            while (c is android.content.ContextWrapper) {
+                if (c is androidx.fragment.app.FragmentActivity) return@let c
+                c = c.baseContext
+            }
+            null
+        } ?: return
+
+        QuickInfoBottomSheet.newInstance(callback.card)
+            .show(activity.supportFragmentManager, QuickInfoBottomSheet.TAG)
     }
 }

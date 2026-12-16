@@ -1,29 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<androidx.cardview.widget.CardView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/card_view"
-    android:layout_width="110dp"
-    android:layout_height="110dp"
-    android:animateLayoutChanges="true"
-    android:backgroundTint="?attr/primaryGrayBackground"
-    android:foreground="?attr/selectableItemBackground"
-    android:layout_margin="10dp"
-    android:focusable="true"
-    app:cardCornerRadius="@dimen/rounded_image_radius"
-    app:layout_constraintBottom_toBottomOf="parent"
-    app:layout_constraintDimensionRatio="1"
-    app:layout_constraintEnd_toEndOf="parent"
-    app:layout_constraintHeight_percent="0.4"
-    app:layout_constraintStart_toStartOf="parent"
-    app:layout_constraintTop_toTopOf="parent">
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:padding="8dp">
 
-    <ImageView
-        android:layout_gravity="center"
-        android:src="@drawable/ic_baseline_add_24"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:scaleType="centerCrop"
-        android:contentDescription="@string/add_account" />
+    <androidx.cardview.widget.CardView
+        android:id="@+id/card_view"
+        android:layout_width="110dp"
+        android:layout_height="110dp"
+        android:animateLayoutChanges="true"
+        android:backgroundTint="#1A1A1A"
+        android:focusable="true"
+        android:foreground="?attr/selectableItemBackground"
+        app:cardCornerRadius="12dp"
+        app:cardElevation="0dp">
 
-</androidx.cardview.widget.CardView>
+        <ImageView
+            android:id="@+id/footer_icon"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/manage_accounts"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_baseline_edit_24"
+            app:tint="#E6E6E6" />
+    </androidx.cardview.widget.CardView>
+
+    <TextView
+        android:id="@+id/footer_text"
+        android:layout_width="110dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="@string/manage_accounts"
+        android:textColor="#CCCCCC"
+        android:textSize="14sp" />
+
+</LinearLayout>

@@ -9,6 +9,7 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.os.Bundle
 import android.util.AttributeSet
 import android.util.Log
@@ -22,6 +23,7 @@ import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.IdRes
@@ -29,14 +31,19 @@ import androidx.annotation.MainThread
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.cardview.widget.CardView
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.core.view.get
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.core.view.marginStart
+import androidx.core.view.updatePadding
+import androidx.core.widget.ImageViewCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavController
@@ -55,7 +62,6 @@ import com.google.android.gms.cast.framework.CastContext
 import com.google.android.gms.cast.framework.Session
 import com.google.android.gms.cast.framework.SessionManager
 import com.google.android.gms.cast.framework.SessionManagerListener
-import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.navigationrail.NavigationRailView
 import com.google.android.material.snackbar.Snackbar
@@ -80,6 +86,7 @@ import com.lagradost.cloudstream3.actions.temp.fcast.FcastManager
 import com.lagradost.cloudstream3.databinding.ActivityMainBinding
 import com.lagradost.cloudstream3.databinding.ActivityMainTvBinding
 import com.lagradost.cloudstream3.databinding.BottomResultviewPreviewBinding
+import com.lagradost.cloudstream3.databinding.FloatingGlassNavbarBinding
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -158,6 +165,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.migrateResumeWatching
 import com.lagradost.cloudstream3.utils.Event
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
+import com.lagradost.cloudstream3.utils.ReflixSeedHelper
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SnackbarHelper.showSnackbar
 import com.lagradost.cloudstream3.utils.TvChannelUtils
@@ -349,8 +357,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             }
                         // Use both navigation views to support both layouts.
                         // It might be better to use the QuickSearch.
-                        activity?.findViewById<BottomNavigationView>(R.id.nav_view)?.selectedItemId =
-                            R.id.navigation_search
+                        (activity as? MainActivity)?.navigateToBottomTab(R.id.navigation_search)
                         activity?.findViewById<NavigationRailView>(R.id.nav_rail_view)?.selectedItemId =
                             R.id.navigation_search
                     } else if (safeURI(str)?.scheme == APP_STRING_PLAYER) {
@@ -556,7 +563,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()
-            navView.isVisible = isNavVisible && !isLandscape()
+            navView.root.isVisible = isNavVisible && !isLandscape()
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
                 layoutParams =
@@ -565,6 +572,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             if (isNavVisible && isLandscape() && isLayout(TV or EMULATOR)) marginPx else 0
                     }
             }
+            updateNavHostBottomPadding()
+            updateFloatingNavSelection(destination.id)
 
             /**
              * We need to make sure if we return to a sub-fragment,
@@ -577,8 +586,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     R.id.navigation_download_child,
                     R.id.navigation_download_queue
                 ) -> {
-                    navRailView.menu.findItem(R.id.navigation_downloads).isChecked = true
-                    navView.menu.findItem(R.id.navigation_downloads).isChecked = true
+                    navRailView.menu.findItem(R.id.navigation_downloads)?.isChecked = true
                 }
 
                 in listOf(
@@ -595,8 +603,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     R.id.navigation_settings_plugins,
                     R.id.navigation_test_providers
                 ) -> {
-                    navRailView.menu.findItem(R.id.navigation_settings).isChecked = true
-                    navView.menu.findItem(R.id.navigation_settings).isChecked = true
+                    navRailView.menu.findItem(R.id.navigation_settings)?.isChecked = true
                 }
             }
         }
@@ -745,14 +752,99 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun NavDestination.matchDestination(@IdRes destId: Int): Boolean =
         hierarchy.any { it.id == destId }
 
+    private data class FloatingNavTab(
+        @IdRes val destinationId: Int,
+        val container: View,
+        val icon: ImageView,
+        val label: TextView,
+    )
+
+    private var floatingNavBottomInset: Int = 0
+
+    private fun FloatingGlassNavbarBinding.floatingTabs(): List<FloatingNavTab> = listOf(
+        FloatingNavTab(R.id.navigation_home, navTabHome, navTabHomeIcon, navTabHomeLabel),
+        FloatingNavTab(R.id.navigation_search, navTabSearch, navTabSearchIcon, navTabSearchLabel),
+        FloatingNavTab(R.id.navigation_downloads, navTabDownloads, navTabDownloadsIcon, navTabDownloadsLabel),
+        FloatingNavTab(R.id.navigation_library, navTabMyReflix, navTabMyReflixIcon, navTabMyReflixLabel),
+    )
+
+    private fun updateFloatingNavSelection(@IdRes destinationId: Int) {
+        val navBinding = binding?.navView ?: return
+        val activeTabId = when (destinationId) {
+            R.id.navigation_downloads,
+            R.id.navigation_download_child,
+            R.id.navigation_download_queue -> R.id.navigation_downloads
+
+            R.id.navigation_library,
+            R.id.navigation_settings,
+            R.id.navigation_subtitles,
+            R.id.navigation_chrome_subtitles,
+            R.id.navigation_settings_player,
+            R.id.navigation_settings_updates,
+            R.id.navigation_settings_ui,
+            R.id.navigation_settings_account,
+            R.id.navigation_settings_providers,
+            R.id.navigation_settings_general,
+            R.id.navigation_settings_extensions,
+            R.id.navigation_settings_plugins,
+            R.id.navigation_test_providers -> R.id.navigation_library
+
+            else -> destinationId
+        }
+
+        val activeColor = ContextCompat.getColor(this, R.color.white)
+        val inactiveColor = ContextCompat.getColor(this, R.color.nav_inactive_gray)
+
+        for (tab in navBinding.floatingTabs()) {
+            val isActive = tab.destinationId == activeTabId
+            val tintColor = if (isActive) activeColor else inactiveColor
+            tab.container.isSelected = isActive
+            ImageViewCompat.setImageTintList(tab.icon, ColorStateList.valueOf(tintColor))
+            tab.label.setTextColor(tintColor)
+            tab.label.setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
+        }
+    }
+
+    private fun updateNavHostBottomPadding() {
+        val localBinding = binding ?: return
+        val isFloatingNavShown = localBinding.navView.root.isVisible
+        val baseSafeBottom = if (isFloatingNavShown) {
+            resources.getDimensionPixelSize(R.dimen.floating_nav_safe_bottom) + floatingNavBottomInset
+        } else {
+            0
+        }
+        val castHolderHeight = if (localBinding.castMiniControllerHolder.isVisible) {
+            localBinding.castMiniControllerHolder.height
+        } else {
+            0
+        }
+        localBinding.navHostFragment.updatePadding(bottom = baseSafeBottom + castHolderHeight)
+    }
+
+    fun navigateToBottomTab(@IdRes destinationId: Int) {
+        val navHostFragment =
+            supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                ?: return
+        onNavDestinationSelected(destinationId, navHostFragment.navController)
+    }
+
     private var lastNavTime = 0L
-    private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean {
+    private fun onNavDestinationSelected(item: MenuItem, navController: NavController): Boolean =
+        onNavDestinationSelected(
+            item.itemId,
+            navController,
+            isSecondary = (item.order and Menu.CATEGORY_SECONDARY) != 0
+        )
+
+    private fun onNavDestinationSelected(
+        @IdRes destinationId: Int,
+        navController: NavController,
+        isSecondary: Boolean = false
+    ): Boolean {
         val currentTime = System.currentTimeMillis()
         // safeDebounce: Check if a previous tap happened within the last 400ms
         if (currentTime - lastNavTime < 400) return false
         lastNavTime = currentTime
-
-        val destinationId = item.itemId
 
         // Check if we are already at the selected destination
         if (navController.currentDestination?.id == destinationId) return false
@@ -791,7 +883,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             .setExitAnim(R.anim.exit_anim)
             .setPopEnterAnim(R.anim.pop_enter)
             .setPopExitAnim(R.anim.pop_exit)
-        if (item.order and Menu.CATEGORY_SECONDARY == 0) {
+        if (!isSecondary) {
             builder.setPopUpTo(
                 navController.graph.findStartDestination().id,
                 inclusive = false,
@@ -1185,6 +1277,9 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         @OptIn(UnsafeSSL::class)
         insecureApp.initClient(this, ignoreSSL = true)
 
+        // First-launch repository/plugin seeding (no-op after the first run).
+        ReflixSeedHelper.seedRepositoriesIfNeeded(this)
+
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
 
         setLastError(this)
@@ -1284,12 +1379,23 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         binding?.apply {
-            fixSystemBarsPadding(
-                navView,
-                heightResId = R.dimen.nav_view_height,
-                padTop = false,
-                overlayCutout = false
-            )
+            ViewCompat.setOnApplyWindowInsetsListener(navView.root) { view, windowInsets ->
+                val insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                floatingNavBottomInset = insets.bottom
+                view.updatePadding(
+                    left = insets.left,
+                    right = insets.right,
+                    bottom = insets.bottom
+                )
+                updateNavHostBottomPadding()
+                windowInsets
+            }
+
+            castMiniControllerHolder.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                updateNavHostBottomPadding()
+            }
 
             fixSystemBarsPadding(
                 navRailView,
@@ -1646,7 +1752,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
                     binding?.apply {
                         navRailView.menu.findItem(R.id.navigation_library)?.setIcon(icon)
-                        navView.menu.findItem(R.id.navigation_library)?.setIcon(icon)
                     }
                 }
             }
@@ -1698,16 +1803,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val rippleColor = ColorStateList.valueOf(getResourceColor(R.attr.colorPrimary, 0.1f))
 
         binding?.navView?.apply {
-            itemRippleColor = rippleColor
-            itemActiveIndicatorColor = rippleColor
-            setupWithNavController(navController)
-            setOnItemSelectedListener { item ->
-                onNavDestinationSelected(
-                    item,
-                    navController
-                )
+            for (tab in floatingTabs()) {
+                tab.container.setOnClickListener {
+                    onNavDestinationSelected(tab.destinationId, navController)
+                }
             }
-
+            updateFloatingNavSelection(navController.currentDestination?.id ?: R.id.navigation_home)
         }
 
         binding?.navRailView?.apply {
@@ -1828,14 +1929,19 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         }
 
         // Navigation button long click functionality to scroll to top
-        for (view in listOf(binding?.navView, binding?.navRailView)) {
-            view?.findViewById<View?>(R.id.navigation_home)?.setOnLongClickListener {
+        fun attachNavScrollLongClicks(
+            homeButton: View?,
+            libraryButton: View?,
+            searchButton: View?,
+            downloadsButton: View?,
+        ) {
+            homeButton?.setOnLongClickListener {
                 val recycler = binding?.root?.findViewById<RecyclerView?>(R.id.home_master_recycler)
                 recycler?.smoothScrollToPosition(0)
                 return@setOnLongClickListener recycler != null
             }
 
-            view?.findViewById<View?>(R.id.navigation_library)?.setOnLongClickListener {
+            libraryButton?.setOnLongClickListener {
                 val viewPager = binding?.root?.findViewById<ViewPager2?>(R.id.viewpager)
                     ?: return@setOnLongClickListener false
                 try {
@@ -1852,7 +1958,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 return@setOnLongClickListener true
             }
 
-            view?.findViewById<View?>(R.id.navigation_search)?.setOnLongClickListener {
+            searchButton?.setOnLongClickListener {
                 for (recyclerId in arrayOf(
                     R.id.search_master_recycler,
                     R.id.search_autofit_results,
@@ -1865,12 +1971,29 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 return@setOnLongClickListener true
             }
 
-            view?.findViewById<View?>(R.id.navigation_downloads)?.setOnLongClickListener {
+            downloadsButton?.setOnLongClickListener {
                 val recycler: RecyclerView? = binding?.root?.findViewById(R.id.download_list)
                     ?: binding?.root?.findViewById(R.id.download_child_list)
                 recycler?.smoothScrollToPosition(0)
                 return@setOnLongClickListener recycler != null
             }
+        }
+
+        binding?.navView?.let { nav ->
+            attachNavScrollLongClicks(
+                homeButton = nav.navTabHome,
+                libraryButton = nav.navTabMyReflix,
+                searchButton = nav.navTabSearch,
+                downloadsButton = nav.navTabDownloads,
+            )
+        }
+        binding?.navRailView?.let { railView ->
+            attachNavScrollLongClicks(
+                homeButton = railView.findViewById(R.id.navigation_home),
+                libraryButton = railView.findViewById(R.id.navigation_library),
+                searchButton = railView.findViewById(R.id.navigation_search),
+                downloadsButton = railView.findViewById(R.id.navigation_downloads),
+            )
         }
 
         loadCache()

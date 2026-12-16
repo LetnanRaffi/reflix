@@ -46,8 +46,6 @@ import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_LOAD
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_SHOW_METADATA
 import com.lagradost.cloudstream3.ui.search.SearchHelper.handleSearchClickCallback
-import androidx.appcompat.app.AlertDialog
-import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showOptionSelectStringRes
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
@@ -66,6 +64,8 @@ import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
+import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 
@@ -104,6 +104,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     }
 
     private val libraryViewModel: LibraryViewModel by activityViewModels()
+    private val homeViewModel: HomeViewModel by activityViewModels()
 
     private var toggleRandomButton = false
 
@@ -147,6 +148,29 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
     ) {
         binding.sortFab.setOnClickListener(sortChangeClickListener)
         binding.librarySort.setOnClickListener(sortChangeClickListener)
+
+        // === My Reflix header ===
+        fun updateProfileName(account: DataStoreHelper.Account?) {
+            binding.my_reflix_profile_name.text = account?.name
+                ?: DataStoreHelper.accounts
+                    .firstOrNull { it.keyIndex == DataStoreHelper.selectedKeyIndex }
+                    ?.name ?: getString(R.string.account)
+        }
+
+        updateProfileName(homeViewModel.currentAccount.value)
+        observe(homeViewModel.currentAccount) { account ->
+            updateProfileName(account)
+        }
+
+        binding.my_reflix_profile_switcher.setOnClickListener {
+            activity?.showAccountSelectLinear()
+        }
+        binding.my_reflix_settings.setOnClickListener {
+            activity?.navigate(R.id.navigation_settings)
+        }
+        binding.my_reflix_downloads_card.setOnClickListener {
+            activity?.navigate(R.id.navigation_downloads)
+        }
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
             ?.apply {
@@ -291,41 +315,31 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
 
         binding.viewpager.setPageTransformer(LibraryScrollTransformer())
 
-        val resumeAdapter = ResumeItemAdapter(
-            nextFocusUp = R.id.main_search,
-            nextFocusDown = R.id.library_tab_layout,
-            removeCallback = { v ->
-                try {
-                    val context = v.context ?: return@ResumeItemAdapter
-                    val builder: AlertDialog.Builder =
-                        AlertDialog.Builder(context)
-                    builder.apply {
-                        setTitle(R.string.clear_history)
-                        setMessage(
-                            context.getString(R.string.delete_message).format(
-                                context.getString(
-                                    R.string.continue_watching
-                                )
-                            )
-                        )
-                        setNegativeButton(R.string.cancel) { _, _ -> /*NO-OP*/ }
-                        setPositiveButton(R.string.delete) { _, _ ->
-                            libraryViewModel.deleteResumeWatching()
-                        }
-                        show().setDefaultFocus()
-                    }
-                } catch (t: Throwable) {
-                    com.lagradost.cloudstream3.mvvm.logError(t)
-                }
+        val resumeAdapter = LibraryContinueWatchingAdapter(
+            onPlay = { card ->
+                handleSearchClickCallback(
+                    SearchClickCallback(
+                        START_ACTION_RESUME_LATEST,
+                        binding.libraryWatchChildRecyclerview,
+                        -1,
+                        card
+                    )
+                )
             },
-            clickCallback = { callback ->
-                if (callback.action != SEARCH_ACTION_SHOW_METADATA) {
-                    handleSearchClickCallback(callback)
-                    return@ResumeItemAdapter
-                }
-                callback.view.context?.getActivity()?.showOptionSelectStringRes(
-                    callback.view,
-                    callback.card.posterUrl,
+            onInfo = { card ->
+                handleSearchClickCallback(
+                    SearchClickCallback(
+                        SEARCH_ACTION_LOAD,
+                        binding.libraryWatchChildRecyclerview,
+                        -1,
+                        card
+                    )
+                )
+            },
+            onMore = { card, view ->
+                view.context?.getActivity()?.showOptionSelectStringRes(
+                    view,
+                    card.posterUrl,
                     listOf(
                         R.string.action_open_watching,
                         R.string.action_remove_watching
@@ -337,31 +351,27 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                     )
                 ) { (isTv, actionId) ->
                     when (actionId + if (isTv) 0 else 1) {
-                        // play
                         0 -> {
                             handleSearchClickCallback(
                                 SearchClickCallback(
                                     START_ACTION_RESUME_LATEST,
-                                    callback.view,
+                                    view,
                                     -1,
-                                    callback.card
+                                    card
                                 )
                             )
                         }
-                        //info
                         1 -> {
                             handleSearchClickCallback(
                                 SearchClickCallback(
                                     SEARCH_ACTION_LOAD,
-                                    callback.view,
+                                    view,
                                     -1,
-                                    callback.card
+                                    card
                                 )
                             )
                         }
-                        // remove
                         2 -> {
-                            val card = callback.card
                             if (card is DataStoreHelper.ResumeWatchingResult) {
                                 DataStoreHelper.removeLastWatched(card.parentId)
                                 libraryViewModel.reloadStored()
@@ -369,7 +379,8 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
                         }
                     }
                 }
-            })
+            }
+        )
 
         binding.libraryWatchChildRecyclerview.adapter = resumeAdapter
 

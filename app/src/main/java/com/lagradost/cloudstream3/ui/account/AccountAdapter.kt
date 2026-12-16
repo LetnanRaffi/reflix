@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.ui.account
 
+import android.content.Context
 import android.os.Build
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -23,7 +24,8 @@ class AccountAdapter(
     private val accountSelectCallback: (DataStoreHelper.Account) -> Unit,
     private val accountCreateCallback: (DataStoreHelper.Account) -> Unit,
     private val accountEditCallback: (DataStoreHelper.Account) -> Unit,
-    private val accountDeleteCallback: (DataStoreHelper.Account) -> Unit
+    private val accountDeleteCallback: (DataStoreHelper.Account) -> Unit,
+    private val accountEditToggleCallback: (() -> Unit)? = null
 ) : NoStateAdapter<DataStoreHelper.Account>() {
 
     companion object {
@@ -142,37 +144,62 @@ class AccountAdapter(
     override fun onBindFooter(holder: ViewHolderState<Any>) {
         val binding = holder.view as? AccountListItemAddBinding ?: return
         binding.apply {
+            val isEditing = viewType == VIEW_TYPE_EDIT_ACCOUNT
+            if (isEditing) {
+                footerIcon.setImageResource(R.drawable.ic_baseline_add_24)
+                footerText.text = root.context.getString(R.string.add_account)
+                footerIcon.contentDescription = root.context.getString(R.string.add_account)
+            } else {
+                footerIcon.setImageResource(R.drawable.ic_baseline_edit_24)
+                footerText.text = root.context.getString(R.string.manage_accounts)
+                footerIcon.contentDescription = root.context.getString(R.string.manage_accounts)
+            }
+
             root.setOnClickListener {
-                val accounts = this@AccountAdapter.immutableCurrentList
-
-                val remainingImages =
-                    DataStoreHelper.profileImages.toSet() - accounts.filter { it.customImage == null }
-                        .mapNotNull { DataStoreHelper.profileImages.getOrNull(it.defaultImageIndex) }
-                        .toSet()
-
-                val image =
-                    DataStoreHelper.profileImages.indexOf(
-                        remainingImages.randomOrNull()
-                            ?: DataStoreHelper.profileImages.random()
-                    )
-                val keyIndex = (accounts.maxOfOrNull { it.keyIndex } ?: 0) + 1
-
-                val accountName = root.context.getString(R.string.account)
-
-                showAccountEditDialog(
-                    root.context,
-                    DataStoreHelper.Account(
-                        keyIndex = keyIndex,
-                        name = "$accountName $keyIndex",
-                        customImage = null,
-                        defaultImageIndex = image
-                    ),
-                    isNewAccount = true,
-                    accountEditCallback = { account -> accountCreateCallback.invoke(account) },
-                    accountDeleteCallback = {}
-                )
+                if (!isEditing) {
+                    val toggle = accountEditToggleCallback
+                    if (toggle != null) {
+                        toggle.invoke()
+                    } else {
+                        // Fallback: behave as add when no toggle callback is provided
+                        showAddAccountDialog(root.context)
+                    }
+                    return@setOnClickListener
+                }
+                showAddAccountDialog(root.context)
             }
         }
+    }
+
+    private fun showAddAccountDialog(context: Context) {
+        val accounts = this@AccountAdapter.immutableCurrentList
+
+        val remainingImages =
+            DataStoreHelper.profileImages.toSet() - accounts.filter { it.customImage == null }
+                .mapNotNull { DataStoreHelper.profileImages.getOrNull(it.defaultImageIndex) }
+                .toSet()
+
+        val image =
+            DataStoreHelper.profileImages.indexOf(
+                remainingImages.randomOrNull()
+                    ?: DataStoreHelper.profileImages.random()
+            )
+        val keyIndex = (accounts.maxOfOrNull { it.keyIndex } ?: 0) + 1
+
+        val accountName = context.getString(R.string.account)
+
+        showAccountEditDialog(
+            context,
+            DataStoreHelper.Account(
+                keyIndex = keyIndex,
+                name = "$accountName $keyIndex",
+                customImage = null,
+                defaultImageIndex = image
+            ),
+            isNewAccount = true,
+            accountEditCallback = { account -> accountCreateCallback.invoke(account) },
+            accountDeleteCallback = {}
+        )
     }
 
     override fun onCreateFooter(parent: ViewGroup): ViewHolderState<Any> {

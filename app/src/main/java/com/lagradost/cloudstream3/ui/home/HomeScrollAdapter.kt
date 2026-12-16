@@ -59,6 +59,9 @@ class HomeScrollAdapter(
 
         when (binding) {
             is HomeScrollViewBinding -> {
+                binding.root.setOnClickListener { view ->
+                    callback.invoke(view ?: return@setOnClickListener, position, item)
+                }
                 binding.homeScrollPreview.loadImage(posterUrl, builder = {
                     listener(
                         onSuccess = { _, _ ->

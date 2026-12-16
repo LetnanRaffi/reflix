@@ -5,6 +5,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -673,7 +675,16 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 homeViewModel.queryTextSubmit("")
             }
 
+            // Ambient header: fully transparent over the hero artwork, then a
+            // smooth alpha fade into solid #000000 as the user scrolls away.
+            val headerFadeDistance = 220f
+            val headerSolidColor = ColorDrawable(Color.BLACK)
+            binding.homeTopBarContainer.background = headerSolidColor
+            binding.homeTopBarContainer.alpha = 0f
+
             homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                private var lastHeaderAlpha = -1f
+
                 override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                     if (isLayout(PHONE)) {
                         // Fab is only relevant to Phone
@@ -685,6 +696,13 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                                 homeApiFab.extend() // show
                                 homeRandom.extend()
                             }
+                        }
+
+                        val offset = recyclerView.computeVerticalScrollOffset()
+                        val alpha = (offset / headerFadeDistance).coerceIn(0f, 1f)
+                        if (alpha != lastHeaderAlpha) {
+                            lastHeaderAlpha = alpha
+                            binding.homeTopBarContainer.alpha = alpha
                         }
                     } else {
                         // Header scrolling is only relevant to TV/Emulator

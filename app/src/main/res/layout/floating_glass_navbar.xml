@@ -1,0 +1,158 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clipChildren="false"
+    android:clipToPadding="false">
+
+    <LinearLayout
+        android:id="@+id/floating_nav_pill"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/floating_nav_height"
+        android:layout_marginHorizontal="@dimen/floating_nav_horizontal_margin"
+        android:layout_marginBottom="@dimen/floating_nav_bottom_margin"
+        android:background="@drawable/bg_floating_glass_pill"
+        android:baselineAligned="false"
+        android:elevation="12dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <!-- Tab 1: Home -->
+        <LinearLayout
+            android:id="@+id/nav_tab_home"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nav_tab_selector"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="6dp">
+
+            <ImageView
+                android:id="@+id/nav_tab_home_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginBottom="2dp"
+                android:contentDescription="@string/title_home"
+                android:duplicateParentState="true"
+                android:src="@drawable/home_icon_selector"
+                app:tint="@color/nav_inactive_gray" />
+
+            <TextView
+                android:id="@+id/nav_tab_home_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/title_home"
+                android:textColor="@color/nav_inactive_gray"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Tab 2: Search -->
+        <LinearLayout
+            android:id="@+id/nav_tab_search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nav_tab_selector"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="6dp">
+
+            <ImageView
+                android:id="@+id/nav_tab_search_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginBottom="2dp"
+                android:contentDescription="@string/title_search"
+                android:duplicateParentState="true"
+                android:src="@drawable/ic_nav_search"
+                app:tint="@color/nav_inactive_gray" />
+
+            <TextView
+                android:id="@+id/nav_tab_search_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/title_search"
+                android:textColor="@color/nav_inactive_gray"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Tab 3: Downloads -->
+        <LinearLayout
+            android:id="@+id/nav_tab_downloads"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nav_tab_selector"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="6dp">
+
+            <ImageView
+                android:id="@+id/nav_tab_downloads_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginBottom="2dp"
+                android:contentDescription="@string/title_downloads"
+                android:duplicateParentState="true"
+                android:src="@drawable/ic_nav_downloads"
+                app:tint="@color/nav_inactive_gray" />
+
+            <TextView
+                android:id="@+id/nav_tab_downloads_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/title_downloads"
+                android:textColor="@color/nav_inactive_gray"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <!-- Tab 4: My Reflix -->
+        <LinearLayout
+            android:id="@+id/nav_tab_my_reflix"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="@drawable/bg_nav_tab_selector"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="6dp">
+
+            <ImageView
+                android:id="@+id/nav_tab_my_reflix_icon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginBottom="2dp"
+                android:contentDescription="@string/title_my_reflix"
+                android:duplicateParentState="true"
+                android:src="@drawable/ic_nav_my_reflix"
+                app:tint="@color/nav_inactive_gray" />
+
+            <TextView
+                android:id="@+id/nav_tab_my_reflix_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/title_my_reflix"
+                android:textColor="@color/nav_inactive_gray"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

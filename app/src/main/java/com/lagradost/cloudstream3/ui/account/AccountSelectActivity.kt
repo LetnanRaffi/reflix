@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.viewModels
+import androidx.core.content.edit
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import com.lagradost.cloudstream3.CommonActivity
@@ -12,6 +13,8 @@ import com.lagradost.cloudstream3.CommonActivity.loadThemes
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.R
+import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.network.initClient
 import com.lagradost.cloudstream3.databinding.ActivityAccountSelectBinding
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.AutofitRecyclerView
@@ -28,6 +31,7 @@ import com.lagradost.cloudstream3.utils.BiometricAuthenticator.deviceHasPassword
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.isAuthEnabled
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.promptInfo
 import com.lagradost.cloudstream3.utils.BiometricAuthenticator.startBiometricAuthentication
+import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.accounts
 import com.lagradost.cloudstream3.utils.DataStoreHelper.selectedKeyIndex
 import com.lagradost.cloudstream3.utils.DataStoreHelper.setAccount
@@ -35,6 +39,8 @@ import com.lagradost.cloudstream3.utils.UIHelper.enableEdgeToEdgeCompat
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.openActivity
 import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
+import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.ReflixSeedHelper
 
 class AccountSelectActivity : FragmentActivity(), BiometricCallback {
 
@@ -68,9 +74,10 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
         setNavigationBarColorCompat(R.attr.primaryBlackBackground)
 
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
+        // Opening screen is shown on first launch even with a single local profile.
         val skipStartup = settingsManager.getBoolean(
             getString(R.string.skip_startup_account_select_key), false
-        ) || accounts.count() <= 1
+        )
 
         fun askBiometricAuth() {
 
@@ -121,11 +128,29 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
 
         CommonActivity.init(this)
 
+        // The launcher Activity is this screen, so start first-launch seeding here too.
+        // The helper is idempotent; MainActivity may also call it on the skip path.
+        app.initClient(this, ignoreSSL = false)
+        ReflixSeedHelper.seedRepositoriesIfNeeded(this)
+
         val binding = ActivityAccountSelectBinding.inflate(layoutInflater)
         setContentView(binding.root)
         fixSystemBarsPadding(binding.root, padTop = false)
 
+        // Load a featured backdrop from local watch history when available
+        val featuredPoster = DataStoreHelper.getAllResumeStateIds()?.firstOrNull()?.let { id ->
+            DataStoreHelper.getLastWatched(id)?.posterUrl
+        } ?: DataStoreHelper.accounts.firstOrNull()?.image
+        if (!featuredPoster.isNullOrBlank()) {
+            try {
+                binding.profileBackdrop.loadImage(featuredPoster)
+            } catch (_: Throwable) {
+                // Keep placeholder backdrop
+            }
+        }
+
         val recyclerView: AutofitRecyclerView = binding.accountRecyclerView
+        recyclerView.spanCount = 3
 
         observe(accountViewModel.accounts) { liveAccounts ->
             val adapter = AccountAdapter(
@@ -143,7 +168,8 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
                         navigateToMainActivity()
                     }
                 },
-                accountDeleteCallback = { accountViewModel.handleAccountDelete(it, this) }
+                accountDeleteCallback = { accountViewModel.handleAccountDelete(it, this) },
+                accountEditToggleCallback = { accountViewModel.toggleIsEditing() }
             ).apply {
                 submitList(liveAccounts)
             }
@@ -169,7 +195,7 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
                     adapter.viewType = VIEW_TYPE_EDIT_ACCOUNT
                 } else {
                     binding.editAccountButton.setImageResource(R.drawable.ic_baseline_edit_24)
-                    binding.title.setText(R.string.select_an_account)
+                    binding.title.setText(R.string.choose_your_profile)
                     adapter.viewType = VIEW_TYPE_SELECT_ACCOUNT
                 }
 
@@ -204,6 +230,10 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
     @SuppressLint("UnsafeIntentLaunch")
     private fun navigateToMainActivity() {
         hasLoggedIn = true
+        // Remember that a profile session was started so the opener is first-launch only.
+        PreferenceManager.getDefaultSharedPreferences(this).edit {
+            putBoolean(getString(R.string.skip_startup_account_select_key), true)
+        }
         // We want to propagate any intent we get here to MainActivity since this is just an intermediary
         openActivity(MainActivity::class.java, baseIntent = intent)
         finish() // Finish the account selection activity

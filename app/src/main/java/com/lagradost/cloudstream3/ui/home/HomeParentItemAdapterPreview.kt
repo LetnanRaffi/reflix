@@ -6,9 +6,7 @@ import android.os.Parcelable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.widget.SearchView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
@@ -36,8 +34,6 @@ import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.WatchType
-import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountEditDialog
-import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.account.AccountViewModel
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
@@ -55,11 +51,8 @@ import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.DataStoreHelper
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showOptionSelectStringRes
-import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarMargin
-import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarView
 import com.lagradost.cloudstream3.utils.UIHelper.populateChips
 import androidx.core.graphics.toColorInt
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
@@ -228,21 +221,6 @@ class HomeParentItemAdapterPreview(
         private val bookmarkRecyclerView: RecyclerView =
             itemView.findViewById(R.id.home_bookmarked_child_recyclerview)
 
-        private val headProfilePic: ImageView? = itemView.findViewById(R.id.home_head_profile_pic)
-        private val headProfilePicCard: View? =
-            itemView.findViewById(R.id.home_head_profile_padding)
-
-        private val alternateHeadProfilePic: ImageView? =
-            itemView.findViewById(R.id.alternate_home_head_profile_pic)
-        private val alternateHeadProfilePicCard: View? =
-            itemView.findViewById(R.id.alternate_home_head_profile_padding)
-
-        private val topPadding: View? = itemView.findViewById(R.id.home_padding)
-
-        private val alternativeAccountPadding: View? =
-            itemView.findViewById(R.id.alternative_account_padding)
-
-        private val homeNonePadding: View = itemView.findViewById(R.id.home_none_padding)
         private val bannerShimmer: ShimmerFrameLayout? = itemView.findViewById(R.id.home_banner_shimmer)
         private val bannerButtons: View? = itemView.findViewById(R.id.home_preview_title_holder)
         private val bannerPlay: View? = itemView.findViewById(R.id.home_preview_play)
@@ -343,15 +321,12 @@ class HomeParentItemAdapterPreview(
                 val id = item.getId()
                 val watchType =
                     DataStoreHelper.getResultWatchState(id)
-                homePreviewBookmark.setText(watchType.stringRes)
-                homePreviewBookmark.setCompoundDrawablesWithIntrinsicBounds(
-                    null,
-                    ContextCompat.getDrawable(
-                        homePreviewBookmark.context,
-                        watchType.iconRes
-                    ),
-                    null,
-                    null
+                homePreviewBookmark.setText(
+                    if (watchType == WatchType.NONE) R.string.my_list else watchType.stringRes
+                )
+                homePreviewBookmark.icon = ContextCompat.getDrawable(
+                    homePreviewBookmark.context,
+                    watchType.iconRes
                 )
 
                 homePreviewBookmark.setOnClickListener { fab ->
@@ -372,16 +347,13 @@ class HomeParentItemAdapterPreview(
                         ) { statusChanged: Boolean ->
                             if (!statusChanged) return@updateWatchStatus
 
-                            homePreviewBookmark.setCompoundDrawablesWithIntrinsicBounds(
-                                null,
-                                ContextCompat.getDrawable(
-                                    homePreviewBookmark.context,
-                                    newValue.iconRes
-                                ),
-                                null,
-                                null
+                            homePreviewBookmark.icon = ContextCompat.getDrawable(
+                                homePreviewBookmark.context,
+                                newValue.iconRes
                             )
-                            homePreviewBookmark.setText(newValue.stringRes)
+                            homePreviewBookmark.setText(
+                                if (newValue == WatchType.NONE) R.string.my_list else newValue.stringRes
+                            )
                         }
                     }
                 }
@@ -430,12 +402,6 @@ class HomeParentItemAdapterPreview(
                 nextRight = FOCUS_SELF
             )
 
-            fixPaddingStatusbarMargin(topPadding)
-            // Ensure status bar padding is fixed immediately to prevent "uplift" shifts
-            if (isLayout(PHONE)) {
-                fixPaddingStatusbarView(homeNonePadding)
-            }
-
             for ((chip, watch) in toggleList) {
                 chip.isChecked = false
                 chip.setOnCheckedChangeListener { _, isChecked ->
@@ -447,48 +413,6 @@ class HomeParentItemAdapterPreview(
                         viewModel.loadStoredData(emptySet())
                     }
                 }
-            }
-
-            headProfilePicCard?.isGone = isLayout(TV or EMULATOR)
-            alternateHeadProfilePicCard?.isGone = isLayout(TV or EMULATOR)
-
-            (headProfilePic ?: alternateHeadProfilePic)?.observe(viewModel.currentAccount) { currentAccount ->
-                headProfilePic?.loadImage(currentAccount?.image)
-                alternateHeadProfilePic?.loadImage(currentAccount?.image)
-            }
-
-            headProfilePicCard?.setOnClickListener {
-                activity?.showAccountSelectLinear()
-            }
-
-            fun showAccountEditBox(context: Context): Boolean {
-                val currentAccount = DataStoreHelper.getCurrentAccount()
-                return if (currentAccount != null) {
-                    showAccountEditDialog(
-                        context = context,
-                        account = currentAccount,
-                        isNewAccount = false,
-                        accountEditCallback = { accountViewModel.handleAccountUpdate(it, context) },
-                        accountDeleteCallback = {
-                            accountViewModel.handleAccountDelete(
-                                it,
-                                context
-                            )
-                        }
-                    )
-                    true
-                } else false
-            }
-
-            alternateHeadProfilePicCard?.setOnLongClickListener { v ->
-                showAccountEditBox(v.context)
-            }
-            headProfilePicCard?.setOnLongClickListener { v ->
-                showAccountEditBox(v.context)
-            }
-
-            alternateHeadProfilePicCard?.setOnClickListener {
-                activity?.showAccountSelectLinear()
             }
 
             (binding as? FragmentHomeHeadTvBinding)?.apply {
@@ -546,18 +470,8 @@ class HomeParentItemAdapterPreview(
                 }
             }
 
-            (binding as? FragmentHomeHeadBinding)?.apply {
-                homeSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-                    override fun onQueryTextSubmit(query: String): Boolean {
-                        viewModel.queryTextSubmit(query)
-                        return true
-                    }
-
-                    override fun onQueryTextChange(newText: String): Boolean {
-                        viewModel.queryTextChange(newText)
-                        return true
-                    }
-                })
+            (binding as? FragmentHomeHeadTvBinding)?.apply {
+                // Focus handling for TV
             }
         }
 
@@ -570,7 +484,6 @@ class HomeParentItemAdapterPreview(
                     previewAdapter.submitList(preview.value.second)
                     previewAdapter.hasMoreItems = preview.value.first
 
-                    alternativeAccountPadding?.isVisible = false
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = true
                         homePreviewInfoBtt.isEnabled = true
@@ -598,9 +511,6 @@ class HomeParentItemAdapterPreview(
                         bannerShimmer?.startShimmer()
                         bannerShimmer?.isVisible = true
                         previewViewpager.isInvisible = true
-                        
-                        // FIX: Ensure alternative account padding is hidden during loading to prevent uplift
-                        alternativeAccountPadding?.isVisible = false
                         
                         // Keep buttons visible but disabled to preserve layout and prevent flicker
                         bannerButtons?.isVisible = true
@@ -634,7 +544,6 @@ class HomeParentItemAdapterPreview(
                     bannerButtons?.isVisible = false
                     previewViewpagerText.isVisible = false
 
-                    alternativeAccountPadding?.isVisible = true
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = false
                     }

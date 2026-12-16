@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+
+    <!-- Back vertical ribbon stem -->
+    <path
+        android:fillColor="#B20710"
+        android:pathData="M 20,10 L 35,10 L 35,86 L 20,86 Z" />
+
+    <!-- Fold shadow cast onto vertical stem below top ribbon -->
+    <path
+        android:fillColor="#4D000000"
+        android:pathData="M 20,23 L 35,23 L 35,31 L 20,26 Z" />
+
+    <!-- Upper bowl ribbon -->
+    <path
+        android:fillColor="#D80813"
+        android:pathData="M 20,10 L 52,10 C 67,10 76,18 76,30 C 76,42 67,50 52,50 L 35,50 L 35,37 L 51,37 C 58,37 62,34.5 62,30 C 62,25.5 58,23 51,23 L 20,23 Z" />
+
+    <!-- Subtle fold crease where diagonal leg emerges from bowl -->
+    <path
+        android:fillColor="#40000000"
+        android:pathData="M 40,44 L 58,44 L 57,49 L 40,49 Z" />
+
+    <!-- Front folded diagonal leg -->
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M 40,46 L 57,46 L 78,86 L 60,86 Z" />
+
+    <!-- Top highlight bevel on front diagonal leg fold -->
+    <path
+        android:fillColor="#26FFFFFF"
+        android:pathData="M 40,46 L 57,46 L 58.6,49 L 41.5,49 Z" />
+</vector>
