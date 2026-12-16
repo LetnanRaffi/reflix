@@ -137,10 +137,10 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
         setContentView(binding.root)
         fixSystemBarsPadding(binding.root, padTop = false)
 
-        // Load a featured backdrop from local watch history when available
-        val featuredPoster = DataStoreHelper.getAllResumeStateIds()?.firstOrNull()?.let { id ->
-            DataStoreHelper.getLastWatched(id)?.posterUrl
-        } ?: DataStoreHelper.accounts.firstOrNull()?.image
+        // Load a featured backdrop from the first account's avatar as a fallback.
+        // (ResumeWatching has no posterUrl; Account.image is a UiImage, not a String.)
+        val featuredAccount = DataStoreHelper.accounts.firstOrNull()
+        val featuredPoster = (featuredAccount?.image as? com.lagradost.cloudstream3.utils.ImageUtil.UiImage.Image)?.url
         if (!featuredPoster.isNullOrBlank()) {
             try {
                 binding.profileBackdrop.loadImage(featuredPoster)

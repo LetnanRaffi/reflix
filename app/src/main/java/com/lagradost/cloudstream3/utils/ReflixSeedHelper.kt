@@ -124,7 +124,7 @@ object ReflixSeedHelper {
                 SEEDED_REPOSITORIES.forEach { seed ->
                     val parsed = RepositoryManager.parseRepository(seed.url)
                     if (parsed == null) {
-                        Log.w(TAG, "Could not parse repository ${seed.name}: ${seed.url}")
+                        Log.w(TAG, "Could not parse repository ${seed.fallbackName}: ${seed.url}")
                         return@forEach
                     }
 

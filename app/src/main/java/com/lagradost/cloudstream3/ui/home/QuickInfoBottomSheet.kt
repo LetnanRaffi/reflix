@@ -59,7 +59,7 @@ class QuickInfoBottomSheet(
         val dialog = dialog as? BottomSheetDialog ?: return
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         dialog.behavior.isDraggable = true
-        dialog.behavior.hideable = true
+        dialog.behavior.isHideable = true
 
         // Netflix-style smooth slide-up when the sheet appears.
         dialog.findViewById<View>(
@@ -92,7 +92,7 @@ class QuickInfoBottomSheet(
             scoreText?.let { add(it) }
             when (item.type) {
                 TvType.Movie -> add(getString(R.string.filter_movies))
-                TvType.TvSeries, TvType.AnimeSeries -> add(getString(R.string.filter_shows))
+                TvType.TvSeries, TvType.Anime -> add(getString(R.string.filter_shows))
                 TvType.Anime -> add(getString(R.string.filter_anime))
                 else -> {}
             }
