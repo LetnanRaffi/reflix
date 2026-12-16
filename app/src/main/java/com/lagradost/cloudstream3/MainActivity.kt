@@ -510,6 +510,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_home,
             R.id.navigation_search,
             R.id.navigation_library,
+            R.id.navigation_my_list,
             R.id.navigation_downloads,
             R.id.navigation_settings,
             R.id.navigation_download_child,
@@ -525,6 +526,26 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             R.id.navigation_settings_extensions,
             R.id.navigation_settings_plugins,
             R.id.navigation_test_providers,
+        ).contains(destination.id)
+
+        // Hide the floating glass navbar on Settings sub-pages and Result/Player
+        // pages so it doesn't cover content.
+        val isFloatingNavHidden = listOf(
+            R.id.navigation_settings,
+            R.id.navigation_subtitles,
+            R.id.navigation_chrome_subtitles,
+            R.id.navigation_settings_player,
+            R.id.navigation_settings_updates,
+            R.id.navigation_settings_ui,
+            R.id.navigation_settings_account,
+            R.id.navigation_settings_providers,
+            R.id.navigation_settings_general,
+            R.id.navigation_settings_extensions,
+            R.id.navigation_settings_plugins,
+            R.id.navigation_test_providers,
+            R.id.navigation_results_phone,
+            R.id.navigation_results_tv,
+            R.id.navigation_player,
         ).contains(destination.id)
 
 
@@ -563,7 +584,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         binding?.apply {
             navRailView.isVisible = isNavVisible && isLandscape()
-            navView.root.isVisible = isNavVisible && !isLandscape()
+            val showFloatingNav = isNavVisible && !isLandscape() && !isFloatingNavHidden
+            navView.root.isVisible = showFloatingNav
             navHostFragment.apply {
                 val marginPx = resources.getDimensionPixelSize(R.dimen.nav_rail_view_width)
                 layoutParams =
@@ -764,16 +786,18 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun FloatingGlassNavbarBinding.floatingTabs(): List<FloatingNavTab> = listOf(
         FloatingNavTab(R.id.navigation_home, navTabHome, navTabHomeIcon, navTabHomeLabel),
         FloatingNavTab(R.id.navigation_search, navTabSearch, navTabSearchIcon, navTabSearchLabel),
-        FloatingNavTab(R.id.navigation_downloads, navTabDownloads, navTabDownloadsIcon, navTabDownloadsLabel),
+        FloatingNavTab(R.id.navigation_my_list, navTabDownloads, navTabDownloadsIcon, navTabDownloadsLabel),
         FloatingNavTab(R.id.navigation_library, navTabMyReflix, navTabMyReflixIcon, navTabMyReflixLabel),
     )
 
     private fun updateFloatingNavSelection(@IdRes destinationId: Int) {
         val navBinding = binding?.navView ?: return
         val activeTabId = when (destinationId) {
+            R.id.navigation_my_list -> R.id.navigation_my_list
+
             R.id.navigation_downloads,
             R.id.navigation_download_child,
-            R.id.navigation_download_queue -> R.id.navigation_downloads
+            R.id.navigation_download_queue -> R.id.navigation_library
 
             R.id.navigation_library,
             R.id.navigation_settings,

@@ -103,6 +103,9 @@ class QuickInfoBottomSheet(
         binding.quickInfoTags.isVisible = false
         binding.quickInfoSynopsis.text = getString(R.string.quick_info_no_synopsis)
 
+        // Fetch real plot/year/duration from the provider in background.
+        loadDetailsAsync(binding)
+
         // TOP 10 badge for strongly rated titles.
         binding.quickInfoTop10.isVisible = (item.score?.toFloat(10) ?: 0f) >= 8f
 
@@ -133,6 +136,47 @@ class QuickInfoBottomSheet(
     }
 
     private var isInMyList: Boolean = false
+
+    private fun loadDetailsAsync(binding: DialogQuickInfoBinding) {
+        com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+            try {
+                val api = com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(item.apiName)
+                    ?: com.lagradost.cloudstream3.APIHolder.getApiFromUrlNull(item.url)
+                if (api == null) return@ioSafe
+
+                val response = api.load(item.url, com.lagradost.cloudstream3.TvType.Movie)
+                    ?: return@ioSafe
+
+                val plot = response.plot
+                val tags = response.tags
+                val year = response.year
+                val duration = response.duration
+
+                com.lagradost.cloudstream3.utils.Coroutines.main {
+                    if (!isAdded) return@main
+                    binding.quickInfoSynopsis.text = plot?.html()
+                        ?: getString(R.string.quick_info_no_synopsis)
+
+                    if (!tags.isNullOrEmpty()) {
+                        binding.quickInfoTags.text = tags.joinToString(" • ")
+                        binding.quickInfoTags.isVisible = true
+                    }
+
+                    val metaParts = buildList {
+                        year?.let { add(it.toString()) }
+                        item.score?.toStringNull(0.1, 10, 1, false)?.let { add(it) }
+                        duration?.let { add(getString(R.string.quick_info_minutes, it)) }
+                    }
+                    if (metaParts.isNotEmpty()) {
+                        binding.quickInfoMeta.text = metaParts.joinToString("  •  ")
+                        binding.quickInfoMeta.isVisible = true
+                    }
+                }
+            } catch (t: Throwable) {
+                com.lagradost.cloudstream3.mvvm.logError(t)
+            }
+        }
+    }
 
     private fun shareItem() {
         val context = context ?: return

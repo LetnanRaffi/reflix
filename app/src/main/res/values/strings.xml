@@ -33,6 +33,7 @@
     <string name="title_search">Search</string>
     <string name="title_downloads">Downloads</string>
     <string name="title_my_reflix">My Reflix</string>
+    <string name="my_list_empty">Your list is empty. Tap + My List on any title to add it here.</string>
     <string name="filter_shows">Shows</string>
     <string name="quick_info_play">Play</string>
     <string name="quick_info_top10">TOP 10</string>

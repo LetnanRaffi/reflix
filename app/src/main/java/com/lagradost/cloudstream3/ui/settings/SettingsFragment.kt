@@ -172,6 +172,7 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
     override fun fixLayout(view: View) {
         fixSystemBarsPadding(
             view,
+            padTop = true,
             padBottom = isLandscape(),
             padLeft = isLayout(TV or EMULATOR)
         )

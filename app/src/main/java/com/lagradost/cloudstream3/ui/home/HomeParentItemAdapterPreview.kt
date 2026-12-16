@@ -391,6 +391,10 @@ class HomeParentItemAdapterPreview(
         fun bind() = Unit
 
         init {
+            previewViewpager.offscreenPageLimit = 1
+            androidx.recyclerview.widget.PagerSnapHelper().attachToRecyclerView(
+                (previewViewpager.getChildAt(0) as? androidx.recyclerview.widget.RecyclerView)
+            )
             previewViewpager.setPageTransformer(HomeScrollTransformer())
 
             previewViewpager.adapter = previewAdapter

@@ -59,6 +59,35 @@ object ReflixSeedHelper {
         Log.i(TAG, "Default DNS set to Cloudflare (1.1.1.1)")
     }
 
+    /** Apply Reflix default player settings without overwriting user choices. */
+    fun ensureDefaultPlayerSettings(context: Context) {
+        val preferences = PreferenceManager.getDefaultSharedPreferences(context)
+        val editor = preferences.edit()
+
+        // Long-press speed toggle (2x hold) = true
+        val speedHoldKey = context.getString(R.string.speedup_key)
+        if (!preferences.contains(speedHoldKey)) editor.putBoolean(speedHoldKey, true)
+
+        // Playback speed control = true
+        val speedEnabledKey = context.getString(R.string.playback_speed_enabled_key)
+        if (!preferences.contains(speedEnabledKey)) editor.putBoolean(speedEnabledKey, true)
+
+        // Rotate video button = true
+        val rotateKey = context.getString(R.string.rotate_video_key)
+        if (!preferences.contains(rotateKey)) editor.putBoolean(rotateKey, true)
+
+        // Preferred subtitle language = Indonesian (id)
+        val subLangKey = context.getString(R.string.filter_sub_lang_key)
+        if (!preferences.contains(subLangKey)) editor.putBoolean(subLangKey, true)
+
+        // Double tap to pause = true (Netflix behavior)
+        val doubleTapPauseKey = context.getString(R.string.double_tap_pause_enabled_key)
+        if (!preferences.contains(doubleTapPauseKey)) editor.putBoolean(doubleTapPauseKey, true)
+
+        editor.apply()
+        Log.i(TAG, "Default player settings applied")
+    }
+
     /**
      * Seed the local CloudX profiles once. Existing accounts are never replaced.
      * Esteban is kept as keyIndex 0 so it remains the built-in default account.

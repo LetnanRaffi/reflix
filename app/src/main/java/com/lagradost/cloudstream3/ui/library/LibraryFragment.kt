@@ -169,7 +169,7 @@ class LibraryFragment : BaseFragment<FragmentLibraryBinding>(
             activity?.navigate(R.id.navigation_settings)
         }
         binding.myReflixDownloadsCard.setOnClickListener {
-            activity?.navigate(R.id.navigation_downloads)
+            activity?.navigate(R.id.navigation_my_list)
         }
 
         binding.libraryRoot.findViewById<TextView>(androidx.appcompat.R.id.search_src_text)
