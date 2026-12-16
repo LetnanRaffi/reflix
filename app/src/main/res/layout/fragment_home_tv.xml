@@ -317,6 +317,11 @@
                 android:orientation="horizontal">
 
                 <TextView
+                    android:id="@+id/home_chip_all"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
                     android:id="@+id/home_chip_shows"
                     android:layout_width="0dp"
                     android:layout_height="0dp" />
@@ -333,6 +338,36 @@
 
                 <TextView
                     android:id="@+id/home_chip_indo"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/home_chip_horror"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/home_chip_comedy"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/home_chip_romance"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/home_chip_action"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/home_chip_drama"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp" />
+
+                <TextView
+                    android:id="@+id/home_chip_thriller"
                     android:layout_width="0dp"
                     android:layout_height="0dp" />
             </LinearLayout>

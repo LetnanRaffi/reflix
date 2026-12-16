@@ -6,11 +6,22 @@
     android:layout_height="match_parent"
     android:background="?attr/primaryBlackBackground">
 
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/settings_toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/primaryBlackBackground"
+        app:layout_constraintTop_toTopOf="parent"
+        app:navigationIcon="@drawable/ic_baseline_arrow_back_24"
+        app:navigationIconTint="?attr/iconColor"
+        app:title="@string/title_settings"
+        app:titleTextColor="?attr/textColor" />
+
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintTop_toTopOf="parent">
+        app:layout_constraintTop_toBottomOf="@id/settings_toolbar">
 
         <LinearLayout
             android:layout_width="match_parent"

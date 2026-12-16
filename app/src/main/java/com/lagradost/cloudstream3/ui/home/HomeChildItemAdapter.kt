@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.view.isGone
+import androidx.core.view.isVisible
 import androidx.preference.PreferenceManager
 import androidx.viewbinding.ViewBinding
 import com.lagradost.cloudstream3.R
@@ -14,6 +15,7 @@ import com.lagradost.cloudstream3.databinding.HomeRemoveGridBinding
 import com.lagradost.cloudstream3.databinding.HomeRemoveGridExpandedBinding
 import com.lagradost.cloudstream3.databinding.HomeResultGridBinding
 import com.lagradost.cloudstream3.databinding.HomeResultGridExpandedBinding
+import com.lagradost.cloudstream3.databinding.HomeResultTop10Binding
 import com.lagradost.cloudstream3.ui.BaseAdapter
 import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.ViewHolderState
@@ -62,6 +64,7 @@ open class HomeChildItemAdapter(
             })
     ) {
     var hasNext: Boolean = false
+    var isTop10: Boolean = false
     var isHorizontal: Boolean = false
         set(value) {
             field = value
@@ -88,9 +91,18 @@ open class HomeChildItemAdapter(
     protected var setWidth = 0
     protected var setHeight = 0
 
-    override fun onCreateContent(parent: ViewGroup): ViewHolderState<Boolean> {
-        val expanded = parent.context.isBottomLayout()
+    override fun customContentViewType(item: SearchResponse): Int = if (isTop10) 1 else 0
+
+    override fun onCreateCustomContent(
+        parent: ViewGroup,
+        viewType: Int
+    ): ViewHolderState<Boolean> {
         val inflater = LayoutInflater.from(parent.context)
+        if (viewType == 1) {
+            val binding = HomeResultTop10Binding.inflate(inflater, parent, false)
+            return HomeScrollViewHolderState(binding)
+        }
+        val expanded = parent.context.isBottomLayout()
         val binding = if (expanded) HomeResultGridExpandedBinding.inflate(
             inflater,
             parent,
@@ -99,11 +111,18 @@ open class HomeChildItemAdapter(
         return HomeScrollViewHolderState(binding)
     }
 
+    override fun onCreateContent(parent: ViewGroup): ViewHolderState<Boolean> {
+        return onCreateCustomContent(parent, 0)
+    }
+
     companion object {
         // The vast majority of the lag comes from creating the view
         // This simply shares the views between all HomeChildItemAdapter
         val sharedPool =
-            newSharedPool { setMaxRecycledViews(CONTENT, 20) }
+            newSharedPool {
+                setMaxRecycledViews(CONTENT, 20)
+                setMaxRecycledViews(CONTENT or 1, 15)
+            }
 
         var minPosterSize: Int = 0
         var maxPosterSize: Int = 0
@@ -140,6 +159,10 @@ open class HomeChildItemAdapter(
                 if (isFirstItem) { // to fix tv
                     binding.backgroundCard.nextFocusLeftId = R.id.nav_rail_view
                 }
+            }
+
+            is HomeResultTop10Binding -> {
+                updateLayoutParms(binding.backgroundCard, setWidth, setHeight)
             }
         }
     }
@@ -179,6 +202,17 @@ open class HomeChildItemAdapter(
             imageText.isGone = true
             titleShadow.isGone = true
             episodeText.isGone = true
+        }
+
+        (holder.view as? HomeResultTop10Binding)?.apply {
+            imageText.isGone = true
+            titleShadow.isGone = true
+            episodeText.isGone = true
+            val isSkeleton = item is HomeViewModel.LoadingSearchResponse
+            top10RankNumber.isVisible = !isSkeleton
+            if (!isSkeleton) {
+                top10RankNumber.text = (position + 1).coerceIn(1, 10).toString()
+            }
         }
 
         holder.itemView.tag = position

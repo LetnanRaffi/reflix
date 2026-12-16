@@ -46,6 +46,7 @@ import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.observe
 import com.lagradost.cloudstream3.mvvm.observeNullable
+import com.lagradost.cloudstream3.ui.APIRepository.Companion.allSourcesApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.noneApi
 import com.lagradost.cloudstream3.ui.APIRepository.Companion.randomApi
 import com.lagradost.cloudstream3.ui.BaseFragment
@@ -374,6 +375,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             validAPIs.add(0, randomApi)
             validAPIs.add(0, noneApi)
+            validAPIs.add(0, allSourcesApi)
             //val builder: AlertDialog.Builder = AlertDialog.Builder(this)
             //builder.setView(R.layout.home_select_mainpage)
             val builder =
@@ -454,9 +456,11 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     arrayAdapter.clear()
                     val sortedApis = validAPIs
                         .filter {
-                            it.hasMainPage && (pinnedphashset.contains(it.name) || it.supportedTypes.any(
-                                preSelectedTypes::contains
-                            ))
+                            it.name != allSourcesApi.name &&
+                                it.hasMainPage &&
+                                (pinnedphashset.contains(it.name) || it.supportedTypes.any(
+                                    preSelectedTypes::contains
+                                ))
                         }
                         .sortedBy { it.name.lowercase() }
 
@@ -471,7 +475,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     val remainingApis = sortedApis.filterNot { pinnedphashset.contains(it.name) }
 
                     currentValidApis = mutableListOf<MainAPI>().apply {
-                        addAll(validAPIs.take(2))
+                        addAll(validAPIs.take(3))
                         addAll(pinnedApis)
                         addAll(remainingApis)
                     }
@@ -485,7 +489,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 }
                 // pin provider on hold
                 listView?.setOnItemLongClickListener { _, _, i, _ ->
-                    if (currentValidApis.isNotEmpty() && i > 1) {
+                    if (currentValidApis.isNotEmpty() && i > 2) {
                         val pinnedp = DataStoreHelper.pinnedProviders.toMutableList()
                         val thisapi = currentValidApis[i].name
                         if (pinnedp.contains(thisapi)) {
@@ -676,7 +680,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
             homePreviewReloadProvider.setOnClickListener {
                 homeViewModel.loadAndCancel(
-                    homeViewModel.apiName.value ?: noneApi.name,
+                    homeViewModel.apiName.value ?: allSourcesApi.name,
                     forceReload = true,
                     fromUI = true
                 )
@@ -684,17 +688,53 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 true
             }
 
+            homeHeaderDownloads.setOnClickListener {
+                activity?.navigate(R.id.navigation_downloads)
+            }
+
+            val filterChipBindings: List<Pair<TextView, HomeViewModel.HomeFilterChip>> = listOf(
+                homeChipShows to HomeViewModel.HomeFilterChip.SHOWS,
+                homeChipMovies to HomeViewModel.HomeFilterChip.MOVIES,
+                homeChipAnime to HomeViewModel.HomeFilterChip.ANIME,
+                homeChipIndo to HomeViewModel.HomeFilterChip.INDONESIA,
+                homeChipHorror to HomeViewModel.HomeFilterChip.HORROR,
+                homeChipComedy to HomeViewModel.HomeFilterChip.COMEDY,
+                homeChipRomance to HomeViewModel.HomeFilterChip.ROMANCE,
+                homeChipAction to HomeViewModel.HomeFilterChip.ACTION,
+                homeChipDrama to HomeViewModel.HomeFilterChip.DRAMA,
+                homeChipThriller to HomeViewModel.HomeFilterChip.THRILLER,
+            )
+
+            homeChipAll.setOnClickListener {
+                homeViewModel.clearFilters()
+                homeMasterRecycler.scrollToPosition(0)
+            }
+
+            filterChipBindings.forEach { (chipView, filterChip) ->
+                chipView.setOnClickListener {
+                    homeViewModel.toggleFilterChip(filterChip)
+                }
+            }
+
+            observe(homeViewModel.selectedFilters) { activeFilters ->
+                homeChipAll.isSelected = activeFilters.isEmpty()
+                filterChipBindings.forEach { (chipView, filterChip) ->
+                    chipView.isSelected = activeFilters.contains(filterChip)
+                }
+            }
+
             homePreviewSearchButton.setOnClickListener { _ ->
                 // Open blank screen.
                 homeViewModel.queryTextSubmit("")
             }
 
-            // Ambient header: fully transparent over the hero artwork, then a
-            // smooth alpha fade into solid #000000 as the user scrolls away.
+            // Ambient header: transparent background over the hero artwork, then a
+            // smooth background alpha fade into solid #000000 as the user scrolls away,
+            // keeping header text & filter chips visible and clickable at all times.
             val headerFadeDistance = 220f
-            val headerSolidColor = ColorDrawable(Color.BLACK)
+            val headerSolidColor = ColorDrawable(Color.BLACK).apply { alpha = 0 }
             binding.homeTopBarContainer.background = headerSolidColor
-            binding.homeTopBarContainer.alpha = 0f
+            binding.homeTopBarContainer.alpha = 1f
 
             homeMasterRecycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 private var lastHeaderAlpha = -1f
@@ -716,7 +756,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         val alpha = (offset / headerFadeDistance).coerceIn(0f, 1f)
                         if (alpha != lastHeaderAlpha) {
                             lastHeaderAlpha = alpha
-                            binding.homeTopBarContainer.alpha = alpha
+                            headerSolidColor.alpha = (alpha * 255).toInt()
                         }
                     } else {
                         // Header scrolling is only relevant to TV/Emulator
@@ -910,7 +950,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }
 
         homeViewModel.reloadStored()
-        homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage, false)
+        homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage ?: allSourcesApi.name, false)
         //loadHomePage(false)
 
         // nice profile pic on homepage

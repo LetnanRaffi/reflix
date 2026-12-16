@@ -83,9 +83,17 @@ open class ParentItemAdapter(
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
         val info = item.list
+        val isTop10Row = info.name.startsWith("Top 10", ignoreCase = true)
         (binding.homeChildRecyclerview.adapter as? HomeChildItemAdapter)?.apply {
+            val modeChanged = (isTop10 != isTop10Row) || (isHorizontal != info.isHorizontalImages)
+            isTop10 = isTop10Row
+            isHorizontal = info.isHorizontalImages
             hasNext = item.hasNext
-            submitList(info.list)
+            if (modeChanged) {
+                submitIncomparableList(info.list)
+            } else {
+                submitList(info.list)
+            }
         }
         if (isLayout(PHONE)) {
             binding.homeChildMoreInfo.setOnClickListener {
@@ -104,6 +112,7 @@ open class ParentItemAdapter(
         val binding = holder.view
         if (binding !is HomepageParentBinding) return
         val info = item.list
+        val isTop10Row = info.name.startsWith("Top 10", ignoreCase = true)
         binding.apply {
             val currentAdapter = homeChildRecyclerview.adapter as? HomeChildItemAdapter
             if (currentAdapter == null) {
@@ -114,12 +123,14 @@ open class ParentItemAdapter(
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId,
                     nextFocusDown = homeChildRecyclerview.nextFocusDownId,
                 ).apply {
+                    isTop10 = isTop10Row
                     isHorizontal = info.isHorizontalImages
                     hasNext = item.hasNext
                     submitList(item.list.list)
                 }
             } else {
                 currentAdapter.apply {
+                    isTop10 = isTop10Row
                     isHorizontal = info.isHorizontalImages
                     hasNext = item.hasNext
                     this.clickCallback = this@ParentItemAdapter.clickCallback

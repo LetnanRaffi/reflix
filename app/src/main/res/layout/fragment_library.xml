@@ -50,12 +50,19 @@
         </LinearLayout>
     </com.google.android.material.appbar.AppBarLayout>
 
-    <LinearLayout
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/library_scroll_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="48dp"
-        android:orientation="vertical"
-        android:paddingTop="20dp">
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:paddingBottom="104dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="20dp">
 
             <!-- Profile header -->
             <LinearLayout
@@ -191,17 +198,16 @@
             <!-- My List -->
             <androidx.cardview.widget.CardView
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
+                android:layout_height="wrap_content"
                 android:layout_marginHorizontal="16dp"
                 android:layout_marginTop="24dp"
-                android:layout_weight="1"
                 app:cardBackgroundColor="#141414"
                 app:cardCornerRadius="12dp"
                 app:cardElevation="0dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
                     android:orientation="vertical">
 
                     <TextView
@@ -215,8 +221,7 @@
                     <androidx.viewpager2.widget.ViewPager2
                         android:id="@+id/viewpager"
                         android:layout_width="match_parent"
-                        android:layout_height="0dp"
-                        android:layout_weight="1"
+                        android:layout_height="420dp"
                         android:clipToPadding="false"
                         tools:listitem="@layout/library_viewpager_page" />
                 </LinearLayout>
@@ -232,6 +237,7 @@
                 android:visibility="gone"
                 tools:visibility="visible" />
         </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 
     <!-- Loading overlay (uses legacy ids kept for fragment logic) -->
     <GridView

@@ -119,6 +119,14 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
 
             settingsToolbar.apply {
                 setTitle(title)
+                fixSystemBarsPadding(
+                    this,
+                    padTop = true,
+                    padBottom = false,
+                    padLeft = false,
+                    padRight = false,
+                    overlayCutout = false
+                )
                 if (isLayout(PHONE or EMULATOR)) {
                     setNavigationIcon(R.drawable.ic_baseline_arrow_back_24)
                     setNavigationOnClickListener {
@@ -134,6 +142,14 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
 
             settingsToolbar.apply {
                 setTitle(title)
+                fixSystemBarsPadding(
+                    this,
+                    padTop = true,
+                    padBottom = false,
+                    padLeft = false,
+                    padRight = false,
+                    overlayCutout = false
+                )
                 if (isLayout(PHONE or EMULATOR)) {
                     setNavigationIcon(R.drawable.ic_baseline_arrow_back_24)
                     children.firstOrNull { it is ImageView }?.tag = getString(R.string.tv_no_focus_tag)
@@ -222,6 +238,21 @@ class SettingsFragment : BaseFragment<MainSettingsBinding>(
         }
 
         binding.apply {
+            settingsToolbar.setTitle(R.string.title_settings)
+            settingsToolbar.setNavigationOnClickListener {
+                activity?.onBackPressedDispatcher?.onBackPressed()
+            }
+            // Pad the toolbar top by the status bar inset so the title/back
+            // button never collide with the clock/notch.
+            fixSystemBarsPadding(
+                settingsToolbar,
+                padTop = true,
+                padBottom = false,
+                padLeft = false,
+                padRight = false,
+                overlayCutout = false
+            )
+
             listOf(
                 settingsGeneral to R.id.action_navigation_global_to_navigation_settings_general,
                 settingsPlayer to R.id.action_navigation_global_to_navigation_settings_player,

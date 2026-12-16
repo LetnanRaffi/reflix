@@ -35,6 +35,11 @@ class APIRepository(val api: MainAPI) {
 
         var dubStatusActive = HashSet<DubStatus>()
 
+        val allSourcesApi = object : MainAPI() {
+            override var name = "Semua Sumber"
+            override val supportedTypes = TvType.entries.toSet()
+            override var lang = ""
+        }
         val noneApi = object : MainAPI() {
             override var name = "None"
             override val supportedTypes = emptySet<TvType>()

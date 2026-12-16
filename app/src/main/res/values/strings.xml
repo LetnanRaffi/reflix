@@ -45,7 +45,15 @@
     <string name="quick_info_open_downloads">Opening downloads…</string>
     <string name="filter_movies">Movies</string>
     <string name="filter_anime">Anime</string>
-    <string name="filter_indo">Indo</string>
+    <string name="filter_indo">Indonesia</string>
+    <string name="filter_all">Semua</string>
+    <string name="filter_horror">Horror</string>
+    <string name="filter_comedy">Comedy</string>
+    <string name="filter_romance">Romance</string>
+    <string name="filter_action">Action</string>
+    <string name="filter_drama">Drama</string>
+    <string name="filter_thriller">Thriller</string>
+    <string name="all_sources">Semua Sumber</string>
     <string name="my_list">My List</string>
     <string name="download_queue">Download queue</string>
     <string name="title_settings">Settings</string>
