@@ -939,8 +939,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultNoEpisodes.setText(d.noEpisodesFoundText)
                     resultTitle.setText(d.titleText)
                     resultMetaSite.setText(d.apiName)
-                    resultProviderBadge.text = d.apiName
-                    resultProviderBadge.isVisible = d.apiName.isNotBlank()
+                    resultProviderBadge.text = d.apiName.asStringNull(context)
+                    resultProviderBadge.isVisible = !d.apiName.asStringNull(context).isNullOrBlank()
                     resultMetaType.setText(d.typeText)
                     resultMetaYear.setText(d.yearText)
                     resultMetaDuration.setText(d.durationText)
@@ -1042,8 +1042,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                             }
                         }
                         resultBinding?.resultProviderBadge?.apply {
-                            text = d.apiName
-                            isVisible = d.apiName.isNotBlank()
+                            text = d.apiName.asStringNull(context)
+                            isVisible = !d.apiName.asStringNull(context).isNullOrBlank()
                         }
                         resultBinding?.resultShareButton?.setOnClickListener {
                             resultShare.performClick()
