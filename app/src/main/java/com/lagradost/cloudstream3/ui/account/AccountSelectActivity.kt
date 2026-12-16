@@ -39,7 +39,6 @@ import com.lagradost.cloudstream3.utils.UIHelper.enableEdgeToEdgeCompat
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.openActivity
 import com.lagradost.cloudstream3.utils.UIHelper.setNavigationBarColorCompat
-import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.ReflixSeedHelper
 
 class AccountSelectActivity : FragmentActivity(), BiometricCallback {
@@ -137,17 +136,8 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
         setContentView(binding.root)
         fixSystemBarsPadding(binding.root, padTop = false)
 
-        // Load a featured backdrop from the first account's avatar as a fallback.
-        // (ResumeWatching has no posterUrl; Account.image is a UiImage, not a String.)
-        val featuredAccount = DataStoreHelper.accounts.firstOrNull()
-        val featuredPoster = (featuredAccount?.image as? com.lagradost.cloudstream3.utils.ImageUtil.UiImage.Image)?.url
-        if (!featuredPoster.isNullOrBlank()) {
-            try {
-                binding.profileBackdrop.loadImage(featuredPoster)
-            } catch (_: Throwable) {
-                // Keep placeholder backdrop
-            }
-        }
+        // Backdrop is handled statically by the XML (profile_backdrop_placeholder +
+        // gradient), so no dynamic image loading is needed here.
 
         val recyclerView: AutofitRecyclerView = binding.accountRecyclerView
         recyclerView.spanCount = 3
