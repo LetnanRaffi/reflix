@@ -17,7 +17,6 @@ import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
-import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 
 /**
@@ -43,7 +42,7 @@ class MyListFragment : BaseFragment<FragmentMyListBinding>(
     override fun onBindingCreated(binding: FragmentMyListBinding, savedInstanceState: Bundle?) {
         binding.myListRecycler.layoutManager = GridLayoutManager(
             requireContext(),
-            getSpanCount(requireContext())
+            3
         )
         binding.myListRecycler.adapter = adapter
 

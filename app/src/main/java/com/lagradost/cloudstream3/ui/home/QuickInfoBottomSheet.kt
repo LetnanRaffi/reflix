@@ -21,6 +21,7 @@ import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 
@@ -138,24 +139,23 @@ class QuickInfoBottomSheet(
     private var isInMyList: Boolean = false
 
     private fun loadDetailsAsync(binding: DialogQuickInfoBinding) {
-        com.lagradost.cloudstream3.utils.Coroutines.ioSafe {
+        val ctx = context ?: return
+        ctx.ioSafe {
             try {
                 val api = com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(item.apiName)
                     ?: com.lagradost.cloudstream3.APIHolder.getApiFromUrlNull(item.url)
                 if (api == null) return@ioSafe
 
-                val response = api.load(item.url, com.lagradost.cloudstream3.TvType.Movie)
-                    ?: return@ioSafe
+                val response = api.load(item.url) ?: return@ioSafe
 
                 val plot = response.plot
                 val tags = response.tags
                 val year = response.year
                 val duration = response.duration
 
-                com.lagradost.cloudstream3.utils.Coroutines.main {
-                    if (!isAdded) return@main
-                    binding.quickInfoSynopsis.text = plot?.html()
-                        ?: getString(R.string.quick_info_no_synopsis)
+                activity?.runOnUiThread {
+                    if (!isAdded) return@runOnUiThread
+                    plot?.html()?.let { binding.quickInfoSynopsis.text = it }
 
                     if (!tags.isNullOrEmpty()) {
                         binding.quickInfoTags.text = tags.joinToString(" • ")
