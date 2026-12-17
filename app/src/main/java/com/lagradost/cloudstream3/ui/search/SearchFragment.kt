@@ -560,7 +560,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
                     submitList(newItems)
                     val hasQuery = binding.mainSearch.query.toString().isNotBlank()
-                    val noResults = newItems.all { it.homePageList.list.isEmpty() } &&
+                    val noResults = newItems.all { it.list.list.isEmpty() } &&
                         searchViewModel.searchResponse.value !is Resource.Loading
                     binding.searchStateMessage.isVisible = hasQuery && noResults
                     if (hasQuery && noResults) binding.searchStateMessage.text = "Tidak ada hasil untuk kata kunci ini"
