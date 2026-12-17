@@ -297,7 +297,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val searchExitIcon =
             binding.mainSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_close_btn)
 
-        selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
+        selectedApis = DataStoreHelper.savedSearchPreferenceProviders.toMutableSet()
 
         binding.searchFilter.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
@@ -469,6 +469,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     binding.searchLoadingBar.isGone = true
                     binding.searchSuggestionsRecycler.isGone = true
                 } else {
+                    binding.searchStateMessage.isGone = true
+                    binding.searchLoadingBar.isVisible = true
                     // Fetch suggestions when user is typing (if enabled)
                     if (isSearchSuggestionsEnabled) {
                         searchViewModel.fetchSuggestions(newText)
@@ -503,7 +505,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             when (it) {
                 is Resource.Success -> {
                     it.value.let { data ->
-                        val list = data.list.filter { response -> selectedSearchTypes.isEmpty() || selectedSearchTypes.any { it == response.type } }
+                        val list = data.list.filter { response ->
+                            selectedSearchTypes.isEmpty() || response.type == null ||
+                                selectedSearchTypes.any { it == response.type }
+                        }
                         (activeBinding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(list)
                         activeBinding.searchStateMessage.isVisible = hasQuery && list.isEmpty()
                         activeBinding.searchStateMessage.text = if (list.isEmpty()) "Tidak ada hasil untuk kata kunci ini" else ""
@@ -545,7 +550,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.apply {
                     val newItems = sortedList.map { (providerName, providerData) ->
                         val dataList = providerData.list.filter { response ->
-                            selectedSearchTypes.isEmpty() || selectedSearchTypes.any { it == response.type }
+                            selectedSearchTypes.isEmpty() || response.type == null ||
+                                selectedSearchTypes.any { it == response.type }
                         }
                         val dataListFiltered =
                             context?.filterSearchResultByFilmQuality(dataList) ?: dataList

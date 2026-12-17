@@ -92,6 +92,10 @@ object DataStoreHelper {
         "search_pref_providers", List(0) { "" }
     )
 
+    /** The user's explicit provider selection; empty means Search should use all installed sources. */
+    val savedSearchPreferenceProviders: List<String>
+        get() = searchPreferenceProvidersStrings
+
     private fun serializeTv(data: List<TvType>): List<String> = data.map { it.name }
 
     private fun deserializeTv(data: List<String>): List<TvType> {
