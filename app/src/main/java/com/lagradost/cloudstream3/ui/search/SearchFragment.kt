@@ -243,10 +243,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding: FragmentSearchBinding,
         savedInstanceState: Bundle?
     ) {
-        if (_binding == null || !viewLifecycleOwner.lifecycle.currentState.isAtLeast(
-                androidx.lifecycle.Lifecycle.State.CREATED
-            )
-        ) return
         reloadRepos()
         binding.apply {
             val recommendationAdapter = SearchRecommendationAdapter { item ->
