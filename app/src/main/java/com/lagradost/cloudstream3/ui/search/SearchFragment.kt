@@ -178,20 +178,25 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
         context?.let { ctx ->
-            val defaultTypes = enumValues<TvType>().sorted().filter { it != TvType.NSFW }
+            val default = enumValues<TvType>().sorted().filter { it != TvType.NSFW }
                 .map { it.ordinal.toString() }.toSet()
             val preferredTypes = (PreferenceManager.getDefaultSharedPreferences(ctx)
-                .getStringSet(getString(R.string.prefer_media_type_key), defaultTypes)
-                ?.ifEmpty { defaultTypes } ?: defaultTypes)
-                .mapNotNull { it.toIntOrNull() }
-            val availableProviders = selectedApis.filter { it in ctx.getApiSettings() }
-                .mapNotNull { name ->
-                    getApiFromNameNull(name)?.let { api -> api.name to api.supportedTypes }
-                }
-                .filter { (_, types) -> types.any { it.ordinal in preferredTypes } }
-            val matchingProviders = availableProviders.filter { (_, types) ->
-                types.any { it in selectedSearchTypes }
-            }.ifEmpty { availableProviders }
+                .getStringSet(getString(R.string.prefer_media_type_key), default)
+                ?.ifEmpty { default } ?: default)
+                .mapNotNull { it.toIntOrNull() ?: return@mapNotNull null }
+
+            val settings = ctx.getApiSettings()
+            val notFilteredBySelectedTypes = selectedApis.filter { name ->
+                settings.contains(name)
+            }.map { name ->
+                name to getApiFromNameNull(name)?.supportedTypes
+            }.filter { (_, types) ->
+                types?.any { preferredTypes.contains(it.ordinal) } == true
+            }
+
+            val matchingProviders = notFilteredBySelectedTypes.filter { (_, types) ->
+                types?.any { selectedSearchTypes.contains(it) } == true
+            }.ifEmpty { notFilteredBySelectedTypes }
 
             searchViewModel.searchAndCancel(
                 query = query,
