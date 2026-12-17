@@ -792,7 +792,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     private fun updateFloatingNavSelection(@IdRes destinationId: Int) {
         val navBinding = binding?.navView ?: return
         val activeTabId = when (destinationId) {
-            R.id.navigation_my_list -> R.id.navigation_my_list
+            R.id.navigation_my_list -> R.id.navigation_library
 
             R.id.navigation_downloads,
             R.id.navigation_download_child,
@@ -865,8 +865,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         isSecondary: Boolean = false
     ): Boolean {
         val currentTime = System.currentTimeMillis()
-        // safeDebounce: Check if a previous tap happened within the last 400ms
-        if (currentTime - lastNavTime < 400) return false
+        // safeDebounce: Check if a previous tap happened within the last 200ms
+        if (currentTime - lastNavTime < 200) return false
         lastNavTime = currentTime
 
         // Check if we are already at the selected destination

@@ -315,19 +315,6 @@ class HomeViewModel : ViewModel() {
                 var plot = existingPlot
                 var resolvedType = sr.type
 
-                if (tags.isEmpty() || plot.isNullOrBlank()) {
-                    val loaded = withTimeoutOrNull(3_500L) {
-                        val api = getApiFromNameNull(sr.apiName) ?: return@withTimeoutOrNull null
-                        val res = APIRepository(api).load(sr.url)
-                        if (res is Resource.Success) res.value else null
-                    }
-                    if (loaded != null) {
-                        tags = loaded.tags?.filter { it.isNotBlank() } ?: tags
-                        plot = loaded.plot ?: plot
-                        resolvedType = loaded.type
-                    }
-                }
-
                 val api = getApiFromNameNull(sr.apiName)
                 val apiMainUrl = api?.mainUrl ?: ""
                 val apiTypes = api?.supportedTypes ?: emptySet()
@@ -374,6 +361,7 @@ class HomeViewModel : ViewModel() {
     private var onGoingLoad: Job? = null
     private var filterSearchJob: Job? = null
     private var isCurrentlyLoadingName: String? = null
+    @Volatile private var allSourcesFetchCompleted = false
 
     private fun loadAndCancel(api: MainAPI) {
         onGoingLoad?.cancel()
@@ -723,6 +711,7 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun loadAllSources(): Job = ioSafe {
+        allSourcesFetchCompleted = false
         repo = null
         _apiName.postValue(allSourcesApi.name)
         _randomItems.postValue(listOf())
@@ -857,6 +846,8 @@ class HomeViewModel : ViewModel() {
             }
         }
         finally {
+            allSourcesFetchCompleted = true
+            updateDynamicHeroBanner()
             cachedHomeStates[allSourcesApi.name] = LinkedHashMap(expandable)
         }
         isCurrentlyLoadingName = null
@@ -918,10 +909,8 @@ class HomeViewModel : ViewModel() {
         val text = "${item.response.name} ${item.categoryName} ${item.response.url}"
         Regex("\\b((?:19|20)\\d{2})\\b").find(text)?.groupValues?.getOrNull(1)
             ?.toIntOrNull()?.let { return it }
-        // A missing year on a provider's primary homepage is intentionally
-        // treated as a current catalogue item; search/category results remain
-        // conservative and receive the neutral 2022 bucket.
-        return if (item.isFromMainPage && item.sourcePage == 1) 2025 else 2022
+        // Missing years remain unknown; ranking gives them a conservative boost.
+        return null
     }
 
     private fun normalizedKey(item: IndexedItem): String =
@@ -1009,12 +998,17 @@ class HomeViewModel : ViewModel() {
         }
     }
 
-    private fun bayesianRating(item: IndexedItem, pool: List<IndexedItem>): Float {
+    private fun bayesianRating(
+        item: IndexedItem,
+        pool: List<IndexedItem>,
+        bookmarkedKeys: Set<String> = getAllBookmarkedData().mapTo(mutableSetOf()) { normalizeTitle(it.name) },
+        providerCountMap: Map<String, Int> = pool.groupBy { normalizedKey(it) }
+            .mapValues { (_, values) -> values.map { it.apiName }.distinct().size },
+    ): Float {
         val rawRating = item.response.score?.toFloat(10)?.takeIf { it > 0f } ?: 6.5f
         val key = normalizedKey(item)
-        val providerCount = pool.filter { normalizedKey(it) == key }.map { it.apiName }.distinct().size
-        val bookmarked = getAllBookmarkedData().firstOrNull { normalizeTitle(it.name) == key }
-        val metadataComplete = bookmarked?.plot.orEmpty().length >= 80 && !bookmarked?.tags.isNullOrEmpty()
+        val providerCount = providerCountMap[key] ?: 1
+        val metadataComplete = key in bookmarkedKeys
         val effectiveVotes = 5.0 +
             (if (item.isFromMainPage || containsAnyKeyword(item.categoryName, TRENDING_KEYWORDS)) 10.0 else 0.0) +
             (if (metadataComplete) 8.0 else 0.0) +
@@ -1023,7 +1017,8 @@ class HomeViewModel : ViewModel() {
             (40.0 / (effectiveVotes + 40.0)) * 6.5).toFloat()
     }
 
-    private fun recencyBoost(year: Int): Float = when (year) {
+    private fun recencyBoost(year: Int?): Float = when (year) {
+        null -> .95f
         in 2025..2026 -> 1.35f
         in 2023..2024 -> 1.15f
         in 2010..2022 -> 1.0f
@@ -1032,8 +1027,8 @@ class HomeViewModel : ViewModel() {
     }
 
     private fun rankingScore(item: IndexedItem, pool: List<IndexedItem>): Float {
-        val year = effectiveYear(item)
-        if (year < 2000) return 0f
+        val year = inferredYear(item)
+        if (year != null && year < 2000) return 0f
         return bayesianRating(item, pool) * recencyBoost(year)
     }
 
@@ -1128,25 +1123,15 @@ class HomeViewModel : ViewModel() {
 
     private fun buildTop10International(pool: List<IndexedItem>): List<SearchResponse> {
         val completed = completedHistoryKeys()
-        val candidates = pool.filter {
-            isHomeEligible(it, completed) && !isAnimeItem(it) && !isIndonesianFilmItem(it) && effectiveYear(it) >= 2024
-        }.ifEmpty {
-            pool.filter {
-                isHomeEligible(it, completed) && !isAnimeItem(it) && !isIndonesianFilmItem(it) && effectiveYear(it) >= 2023
-            }
-        }
+        val dated = pool.filter { isHomeEligible(it, completed) && !isAnimeItem(it) && !isIndonesianFilmItem(it) && (inferredYear(it) ?: 0) >= 2024 }
+        val candidates = dated.ifEmpty { pool.filter { isHomeEligible(it, completed) && !isAnimeItem(it) && !isIndonesianFilmItem(it) && (inferredYear(it) ?: 0) >= 2023 } }
         return deduplicateResponses(ranked(candidates, pool), limit = 10)
     }
 
     private fun buildTop10Indonesian(pool: List<IndexedItem>): List<SearchResponse> {
         val completed = completedHistoryKeys()
-        val candidates = pool.filter {
-            isHomeEligible(it, completed) && !isAnimeItem(it) && isIndonesianFilmItem(it) && effectiveYear(it) >= 2024
-        }.ifEmpty {
-            pool.filter {
-                isHomeEligible(it, completed) && !isAnimeItem(it) && isIndonesianFilmItem(it) && effectiveYear(it) >= 2023
-            }
-        }
+        val dated = pool.filter { isHomeEligible(it, completed) && !isAnimeItem(it) && isIndonesianFilmItem(it) && (inferredYear(it) ?: 0) >= 2024 }
+        val candidates = dated.ifEmpty { pool.filter { isHomeEligible(it, completed) && !isAnimeItem(it) && isIndonesianFilmItem(it) && (inferredYear(it) ?: 0) >= 2023 } }
         return deduplicateResponses(ranked(candidates, pool), limit = 10)
     }
 
@@ -1545,12 +1530,15 @@ class HomeViewModel : ViewModel() {
         val heroSourcePool = when {
             animeChipSelected -> eligiblePool.filter { isAnimeItem(it) }
             nonAnimePool.isNotEmpty() -> nonAnimePool
-            else -> eligiblePool
+            allSourcesFetchCompleted -> eligiblePool
+            else -> emptyList()
         }
         val recentHeroPool = heroSourcePool.filter {
-            !it.response.posterUrl.isNullOrBlank() && effectiveYear(it) >= 2025
+            !it.response.posterUrl.isNullOrBlank() && (inferredYear(it) ?: 0) >= 2025
         }.ifEmpty {
-            heroSourcePool.filter { !it.response.posterUrl.isNullOrBlank() && effectiveYear(it) >= 2024 }
+            heroSourcePool.filter { !it.response.posterUrl.isNullOrBlank() && (inferredYear(it) ?: 0) >= 2024 }
+        }.ifEmpty {
+            heroSourcePool.filter { !it.response.posterUrl.isNullOrBlank() && inferredYear(it) == null }
         }
         val pool = recentHeroPool
         if (pool.isEmpty()) return

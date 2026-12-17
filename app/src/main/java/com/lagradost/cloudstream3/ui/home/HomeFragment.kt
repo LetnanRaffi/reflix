@@ -23,6 +23,7 @@ import androidx.core.net.toUri
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
+import androidx.core.view.doOnLayout
 import androidx.core.view.updatePadding
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
@@ -636,12 +637,21 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // status bar while the background stays full-bleed black.
         val topBar = view.findViewById<View>(R.id.home_top_bar_container)
         val statusBarSpacer = view.findViewById<View>(R.id.home_top_status_spacer)
+        val homeRecycler = view.findViewById<RecyclerView>(R.id.home_master_recycler)
+        topBar?.doOnLayout {
+            val stickyHeight = it.height + (16 * resources.displayMetrics.density).toInt()
+            homeRecycler?.updatePadding(top = stickyHeight)
+        }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             val statusBarHeight = insets.getInsets(
                 androidx.core.view.WindowInsetsCompat.Type.statusBars()
             ).top
             topBar?.updatePadding(top = statusBarHeight)
             statusBarSpacer?.updatePadding(top = statusBarHeight)
+            topBar?.post {
+                val stickyHeight = topBar.height + (16 * resources.displayMetrics.density).toInt()
+                homeRecycler?.updatePadding(top = stickyHeight)
+            }
             insets
         }
 

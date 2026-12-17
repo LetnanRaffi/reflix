@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.ImageView
@@ -18,11 +17,16 @@ import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.isVisible
+import androidx.core.view.isGone
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.doOnLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -137,9 +141,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         container: ViewGroup?,
         savedInstanceState: Bundle?,
     ): View? {
-        activity?.window?.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
-        )
         bottomSheetDialog?.ownShow()
         return super.onCreateView(inflater, container, savedInstanceState)
     }
@@ -163,6 +164,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     var selectedSearchTypes = mutableListOf<TvType>()
     var selectedApis = mutableSetOf<String>()
+    private var searchDebounceJob: Job? = null
 
     /**
      * Will filter all providers by preferred media and selectedSearchTypes.
@@ -440,6 +442,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         binding.mainSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String): Boolean {
+                searchDebounceJob?.cancel()
+                binding.searchSuggestionsRecycler.isGone = true
                 search(query)
                 searchViewModel.clearSuggestions()
 
@@ -454,13 +458,25 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 //searchViewModel.quickSearch(newText)
                 val showHistory = newText.isBlank()
                 if (showHistory) {
+                    searchDebounceJob?.cancel()
                     searchViewModel.clearSearch()
                     searchViewModel.updateHistory()
                     searchViewModel.clearSuggestions()
+                    binding.searchLoadingBar.isGone = true
+                    binding.searchSuggestionsRecycler.isGone = true
                 } else {
                     // Fetch suggestions when user is typing (if enabled)
                     if (isSearchSuggestionsEnabled) {
                         searchViewModel.fetchSuggestions(newText)
+                    }
+                    if (newText.trim().length >= 2) {
+                        val requested = newText.trim()
+                        searchDebounceJob?.cancel()
+                        searchDebounceJob = viewLifecycleOwner.lifecycleScope.launch {
+                            delay(500)
+                            val active = _binding ?: return@launch
+                            if (active.mainSearch.query.toString().trim() == requested) search(requested)
+                        }
                     }
                 }
                 binding.apply {
@@ -477,29 +493,28 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         })
 
         observe(searchViewModel.searchResponse) {
+            val activeBinding = _binding ?: return@observe
+            val hasQuery = activeBinding.mainSearch.query.toString().isNotBlank()
             when (it) {
                 is Resource.Success -> {
                     it.value.let { data ->
-                        val list = data.list
-                        if (list.isNotEmpty()) {
-                            (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(
-                                list
-                            )
-                        }
+                        val list = data.list.filter { response -> selectedSearchTypes.isEmpty() || selectedSearchTypes.any { it == response.type } }
+                        (activeBinding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(list)
                     }
-                    searchExitIcon?.alpha = 1f
-                    binding.searchLoadingBar.alpha = 0f
+                    activeBinding.searchLoadingBar.isGone = true
+                    searchExitIcon?.isVisible = true
+                    activeBinding.searchSuggestionsRecycler.isGone = true
                 }
 
                 is Resource.Failure -> {
-                    // Toast.makeText(activity, "Server error", Toast.LENGTH_LONG).show()
-                    searchExitIcon?.alpha = 1f
-                    binding.searchLoadingBar.alpha = 0f
+                    activeBinding.searchLoadingBar.isGone = true
+                    searchExitIcon?.isVisible = true
+                    activeBinding.searchSuggestionsRecycler.isGone = true
                 }
 
                 is Resource.Loading -> {
-                    searchExitIcon?.alpha = 0f
-                    binding.searchLoadingBar.alpha = 1f
+                    activeBinding.searchLoadingBar.isVisible = hasQuery
+                    searchExitIcon?.isVisible = !hasQuery
                 }
             }
         }

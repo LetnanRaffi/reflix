@@ -20,10 +20,13 @@ import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import com.lagradost.cloudstream3.mvvm.logError
 
 
 data class ExpandableSearchList(
@@ -52,6 +55,8 @@ class SearchViewModel : ViewModel() {
     private var repos = apis.withLock { apis.map { APIRepository(it) } }
 
     fun clearSearch() {
+        currentSearchIndex++
+        onGoingSearch?.cancel()
         _searchResponse.postValue(Resource.Success(ExpandableSearchList(emptyList(), 0, false)))
         _currentSearch.postValue(emptyMap())
         expandableSearches.clear()
@@ -62,7 +67,7 @@ class SearchViewModel : ViewModel() {
     /** Save which providers can searched again and which search result page they are on.
      * Maps provider name to search list.
      * @see [HomeViewModel.expandable] */
-    private val expandableSearches: MutableMap<String, ExpandableSearchList> = mutableMapOf()
+    private val expandableSearches = ConcurrentHashMap<String, ExpandableSearchList>()
 
     private var currentSearchIndex = 0
     private var onGoingSearch: Job? = null
@@ -156,7 +161,7 @@ class SearchViewModel : ViewModel() {
             }
 
             _searchResponse.postValue(Resource.Success(bundleSearch(expandableSearches)))
-            _currentSearch.postValue(expandableSearches)
+            _currentSearch.postValue(expandableSearches.toMap())
         }
 
         lock -= name
@@ -202,6 +207,7 @@ class SearchViewModel : ViewModel() {
         isQuickSearch: Boolean = false,
     ) =
         viewModelScope.launchSafe {
+            try {
             val currentIndex = currentSearchIndex
             if (query.length <= 1) {
                 clearSearch()
@@ -240,15 +246,21 @@ class SearchViewModel : ViewModel() {
                             ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
                     }
 
-                    _currentSearch.postValue(expandableSearches)
+                    _currentSearch.postValue(expandableSearches.toMap())
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
-                _currentSearch.postValue(expandableSearches)
+                _currentSearch.postValue(expandableSearches.toMap())
                 val list = bundleSearch(expandableSearches)
 
                 _searchResponse.postValue(Resource.Success(list))
+            }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                logError(e)
+                _searchResponse.postValue(Resource.Failure(false, e.message ?: "Gagal mencari"))
             }
         }
 }
