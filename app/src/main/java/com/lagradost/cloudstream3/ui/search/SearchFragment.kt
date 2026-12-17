@@ -177,11 +177,27 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         searchViewModel.clearSuggestions()
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
-        // Search is global and independent of Home ranking/preferences.
-        searchViewModel.searchAndCancel(
-            query = query,
-            providersActive = selectedApis
-        )
+        context?.let { ctx ->
+            val defaultTypes = enumValues<TvType>().sorted().filter { it != TvType.NSFW }
+                .map { it.ordinal.toString() }.toSet()
+            val preferredTypes = (PreferenceManager.getDefaultSharedPreferences(ctx)
+                .getStringSet(getString(R.string.prefer_media_type_key), defaultTypes)
+                ?.ifEmpty { defaultTypes } ?: defaultTypes)
+                .mapNotNull { it.toIntOrNull() }
+            val availableProviders = selectedApis.filter { it in ctx.getApiSettings() }
+                .mapNotNull { name ->
+                    getApiFromNameNull(name)?.let { api -> api.name to api.supportedTypes }
+                }
+                .filter { (_, types) -> types.any { it.ordinal in preferredTypes } }
+            val matchingProviders = availableProviders.filter { (_, types) ->
+                types.any { it in selectedSearchTypes }
+            }.ifEmpty { availableProviders }
+
+            searchViewModel.searchAndCancel(
+                query = query,
+                providersActive = matchingProviders.map { it.first }.toSet()
+            )
+        }
     }
 
     // Null if defined as a variable
@@ -297,7 +313,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val searchExitIcon =
             binding.mainSearch.findViewById<ImageView>(androidx.appcompat.R.id.search_close_btn)
 
-        selectedApis = DataStoreHelper.savedSearchPreferenceProviders.toMutableSet()
+        selectedApis = DataStoreHelper.searchPreferenceProviders.toMutableSet()
 
         binding.searchFilter.setOnClickListener { searchView ->
             searchView?.context?.let { ctx ->
@@ -469,13 +485,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     binding.searchLoadingBar.isGone = true
                     binding.searchSuggestionsRecycler.isGone = true
                 } else {
-                    binding.searchStateMessage.isGone = true
-                    binding.searchLoadingBar.isVisible = true
+                    val readyToSearch = newText.trim().length >= 2
+                    binding.searchStateMessage.isVisible = !readyToSearch
+                    if (!readyToSearch) binding.searchStateMessage.text = "Ketik minimal 2 karakter untuk mencari"
+                    binding.searchLoadingBar.isVisible = readyToSearch
                     // Fetch suggestions when user is typing (if enabled)
                     if (isSearchSuggestionsEnabled) {
                         searchViewModel.fetchSuggestions(newText)
                     }
-                    if (newText.trim().isNotEmpty()) {
+                    if (readyToSearch) {
                         val requested = newText.trim()
                         searchDebounceJob?.cancel()
                         searchDebounceJob = viewLifecycleOwner.lifecycleScope.launch {
