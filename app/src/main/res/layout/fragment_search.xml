@@ -190,6 +190,16 @@
     </LinearLayout>
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/search_state_message"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center"
+        android:padding="24dp"
+        android:textColor="@color/white"
+        android:visibility="gone" />
+
     <!-- Suggestions overlay - appears on top of content -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/search_suggestions_recycler"

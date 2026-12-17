@@ -1265,11 +1265,15 @@ class HomeViewModel : ViewModel() {
 
         val interleaved = interleaveByApi(eligiblePool)
         val bookmarkedUrls = getAllBookmarkedData().map { it.url }.toSet()
-        val affinitySorted = interleaved.sortedByDescending { profileAffinity(it, bookmarkedUrls) }
+        val generalPool = interleaved.filterNot { isAnimeItem(it) }
+        val affinitySorted = generalPool.sortedWith(
+            compareByDescending<IndexedItem> { profileAffinity(it, bookmarkedUrls) }
+                .thenByDescending { rankingScore(it, eligiblePool) }
+        )
 
         // The personalized 80% lane: affinity, completion and My List signals
         // are applied before the generic catalogue lanes.
-        addRow("Pilihan Terbaik Untukmu", deduplicateResponses(affinitySorted, limit = 20))
+        addRow("Pilihan Terbaik Untukmu", deduplicateResponses(affinitySorted, limit = 10))
 
         val themeRows = listOf(
             "Detektif & Investigasi" to listOf("detektif", "detective", "investigasi", "investigation"),
@@ -1514,7 +1518,7 @@ class HomeViewModel : ViewModel() {
             expandable[name]?.list?.list.orEmpty().filterNot { it.url.startsWith("loading://") }
         }
         val fromPool = getActiveIndexedPool()
-            .filter { isHomeEligible(it, completedHistoryKeys()) }
+            .filter { isHomeEligible(it, completedHistoryKeys()) && !isAnimeItem(it) }
             .let { ranked(it, it) }
             .map { it.response }
         return (fromRows + fromPool).distinctBy { it.url }.take(limit)

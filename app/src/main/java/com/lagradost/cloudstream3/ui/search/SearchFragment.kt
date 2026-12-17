@@ -178,7 +178,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         // Search is global and independent of Home ranking/preferences.
         searchViewModel.searchAndCancel(
             query = query,
-            providersActive = emptySet(),
+            providersActive = selectedApis,
             ignoreSettings = true
         )
     }
@@ -480,8 +480,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     }
                 }
                 binding.apply {
-                    searchRecommendationsContainer.isVisible = showHistory
-                    searchHistoryRecycler.isVisible = false
+                    val hasHistory = searchViewModel.currentHistory.value.orEmpty().isNotEmpty()
+                    searchRecommendationsContainer.isVisible = showHistory && !hasHistory
+                    searchHistoryRecycler.isVisible = showHistory && hasHistory
                     searchMasterRecycler.isVisible = !showHistory && isAdvancedSearch
                     searchAutofitResults.isVisible = !showHistory && !isAdvancedSearch
                     // Hide suggestions when showing history or showing search results
@@ -500,6 +501,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     it.value.let { data ->
                         val list = data.list.filter { response -> selectedSearchTypes.isEmpty() || selectedSearchTypes.any { it == response.type } }
                         (activeBinding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(list)
+                        activeBinding.searchStateMessage.isVisible = hasQuery && list.isEmpty()
+                        activeBinding.searchStateMessage.text = if (list.isEmpty()) "Tidak ada hasil untuk kata kunci ini" else ""
                     }
                     activeBinding.searchLoadingBar.isGone = true
                     searchExitIcon?.isVisible = true
@@ -510,11 +513,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     activeBinding.searchLoadingBar.isGone = true
                     searchExitIcon?.isVisible = true
                     activeBinding.searchSuggestionsRecycler.isGone = true
+                    activeBinding.searchStateMessage.isVisible = hasQuery
+                    activeBinding.searchStateMessage.text = "Pencarian gagal: ${it.errorString}"
                 }
 
                 is Resource.Loading -> {
                     activeBinding.searchLoadingBar.isVisible = hasQuery
                     searchExitIcon?.isVisible = !hasQuery
+                    activeBinding.searchStateMessage.isGone = true
                 }
             }
         }
@@ -534,7 +540,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
                 (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.apply {
                     val newItems = sortedList.map { (providerName, providerData) ->
-                        val dataList = providerData.list
+                        val dataList = providerData.list.filter { response ->
+                            selectedSearchTypes.isEmpty() || selectedSearchTypes.any { it == response.type }
+                        }
                         val dataListFiltered =
                             context?.filterSearchResultByFilmQuality(dataList) ?: dataList
 
@@ -551,6 +559,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     }
 
                     submitList(newItems)
+                    val hasQuery = binding.mainSearch.query.toString().isNotBlank()
+                    val noResults = newItems.all { it.homePageList.list.isEmpty() } &&
+                        searchViewModel.searchResponse.value !is Resource.Loading
+                    binding.searchStateMessage.isVisible = hasQuery && noResults
+                    if (hasQuery && noResults) binding.searchStateMessage.text = "Tidak ada hasil untuk kata kunci ini"
                     //notifyDataSetChanged()
                 }
             } catch (e: Exception) {
@@ -696,6 +709,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         observe(searchViewModel.currentHistory) { list ->
             (binding.searchHistoryRecycler.adapter as? SearchHistoryAdaptor?)?.submitList(list)
+            binding.searchHistoryRecycler.isVisible = binding.mainSearch.query.isNullOrBlank() && list.isNotEmpty()
+            binding.searchRecommendationsContainer.isVisible = binding.mainSearch.query.isNullOrBlank() && list.isEmpty()
              // Scroll to top to show newest items (list is sorted by newest first)
             if (list.isNotEmpty()) {
                 binding.searchHistoryRecycler.scrollToPosition(0)
@@ -705,7 +720,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         // Observe search suggestions
         observe(searchViewModel.searchSuggestions) { suggestions ->
             val hasSuggestions = suggestions.isNotEmpty()
-            binding.searchSuggestionsRecycler.isVisible = hasSuggestions
+            binding.searchSuggestionsRecycler.isVisible = hasSuggestions && binding.mainSearch.query.isNotBlank()
             (binding.searchSuggestionsRecycler.adapter as? SearchSuggestionAdapter?)?.submitList(suggestions)
 
             // On non-phone layouts, redirect focus and handle back button
