@@ -1273,11 +1273,6 @@ class HomeViewModel : ViewModel() {
         addRow(TOP_10_INTL_TITLE, buildTop10International(eligiblePool))
         addRow(TOP_10_INDO_TITLE, buildTop10Indonesian(eligiblePool))
 
-        // "Karena kamu menonton" is hidden during cold start.
-        buildBecauseYouWatchedRows(eligiblePool).forEach { (title, items) ->
-            addRow(title, items)
-        }
-
         val bookmarkedUrls = getAllBookmarkedData().map { it.url }.toSet()
         val generalPool = interleaved.filterNot { isAnimeItem(it) }
         val affinitySorted = generalPool.sortedWith(
@@ -1288,6 +1283,14 @@ class HomeViewModel : ViewModel() {
         // The personalized 80% lane: affinity, completion and My List signals
         // are applied before the generic catalogue lanes.
         addRow("Pilihan Terbaik Untukmu", deduplicateResponses(affinitySorted, limit = 10))
+
+        // Do not let an Anime seed row lead Home while general titles are still
+        // arriving from other sources. Keep it after general recommendations.
+        if (generalPool.isNotEmpty() || allSourcesFetchCompleted) {
+            buildBecauseYouWatchedRows(eligiblePool).forEach { (title, items) ->
+                addRow(title, items)
+            }
+        }
 
         val themeRows = listOf(
             "Detektif & Investigasi" to listOf("detektif", "detective", "investigasi", "investigation"),

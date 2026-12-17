@@ -233,10 +233,14 @@ class SearchViewModel : ViewModel() {
             lastQuery = query
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
-                val activeRepos = repos.filter { a ->
-                    (providersActive.isEmpty() || providersActive.contains(a.name)) &&
-                        (!isQuickSearch || a.hasQuickSearch)
-                }
+                val repoNames = repos.mapTo(mutableSetOf()) { it.name }
+                val hasStaleFilterEntries = providersActive.any { it !in repoNames }
+                val selectedRepos = if (providersActive.isEmpty() || hasStaleFilterEntries) repos else
+                    repos.filter { it.name in providersActive }
+                // A stale saved source list must not silently reduce global
+                // Search to only the few extensions that still happen to match.
+                val availableRepos = selectedRepos
+                val activeRepos = availableRepos.filter { !isQuickSearch || it.hasQuickSearch }
                 val outcomes = activeRepos.amap { a -> // Parallel
                     val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
                     if (currentSearchIndex != currentIndex) return@amap a.name to search
