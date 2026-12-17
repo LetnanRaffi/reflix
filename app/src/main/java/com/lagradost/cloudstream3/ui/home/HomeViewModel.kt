@@ -1237,8 +1237,27 @@ class HomeViewModel : ViewModel() {
             }
         }
 
-        // Baris 1: Lanjutkan Menonton milik profil aktif, excluding completed items.
+        // Put general film discovery first so Anime/Donghua lanes never lead Home.
         val completed = completedHistoryKeys()
+        if (pool.isEmpty()) {
+            val resumeOnly = resumeWatchingItems.filter { resume ->
+                val progress = resume.watchPos?.let { pos ->
+                    if (pos.duration > 0) pos.position.toDouble() / pos.duration else 0.0
+                } ?: 0.0
+                progress >= .05 && progress <= .90 && normalizeTitle(resume.name) !in completed
+            }
+            if (resumeOnly.isNotEmpty()) addRow(RESUME_WATCHING_TITLE, resumeOnly)
+            return orderedMap
+        }
+
+        val eligiblePool = pool.filter { isHomeEligible(it, completed) }
+        val interleaved = interleaveByApi(eligiblePool)
+        addRow("Film Populer", deduplicateResponses(
+            ranked(interleaved.filter { !isAnimeItem(it) && isMovieItem(it) }, eligiblePool),
+            limit = 12
+        ))
+
+        // Continue watching follows the first general film lane.
         val resumeForHome = resumeWatchingItems.filter { resume ->
             val progress = resume.watchPos?.let { pos ->
                 if (pos.duration > 0) pos.position.toDouble() / pos.duration else 0.0
@@ -1248,10 +1267,6 @@ class HomeViewModel : ViewModel() {
         if (resumeForHome.isNotEmpty()) {
             addRow(RESUME_WATCHING_TITLE, resumeForHome)
         }
-
-        if (pool.isEmpty()) return orderedMap
-
-        val eligiblePool = pool.filter { isHomeEligible(it, completed) }
 
         // The two ranked Top 10 rows reserve their titles before personalized
         // rows, preventing cross-row duplicates.
@@ -1263,7 +1278,6 @@ class HomeViewModel : ViewModel() {
             addRow(title, items)
         }
 
-        val interleaved = interleaveByApi(eligiblePool)
         val bookmarkedUrls = getAllBookmarkedData().map { it.url }.toSet()
         val generalPool = interleaved.filterNot { isAnimeItem(it) }
         val affinitySorted = generalPool.sortedWith(

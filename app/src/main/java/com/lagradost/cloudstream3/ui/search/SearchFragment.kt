@@ -173,13 +173,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
      **/
     fun search(query: String?) {
         if (query == null) return
+        // A late suggestion response must not cover the results panel.
+        searchViewModel.clearSuggestions()
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
         // Search is global and independent of Home ranking/preferences.
         searchViewModel.searchAndCancel(
             query = query,
-            providersActive = selectedApis,
-            ignoreSettings = true
+            providersActive = selectedApis
         )
     }
 
@@ -232,7 +233,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
             searchRecommendationsRecycler.layoutManager = LinearLayoutManager(context)
             searchRecommendationsRecycler.adapter = recommendationAdapter
-            recommendationAdapter.submitList(homeViewModel.getTopRecommendationItems())
+            val initialRecommendations = homeViewModel.getTopRecommendationItems()
+            recommendationAdapter.submitList(initialRecommendations)
+            searchRecommendationsEmpty.isVisible = initialRecommendations.isEmpty()
             searchRecommendationsContainer.isVisible = true
             searchHistoryRecycler.isVisible = false
             homeViewModel.loadAndCancel(null, forceReload = false)
@@ -241,7 +244,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 val currentBinding = _binding ?: return@observe
                 try {
                     if (currentBinding.mainSearch.query.isNullOrBlank()) {
-                        recommendationAdapter.submitList(homeViewModel.getTopRecommendationItems())
+                        val recommendations = homeViewModel.getTopRecommendationItems()
+                        recommendationAdapter.submitList(recommendations)
+                        currentBinding.searchRecommendationsEmpty.isVisible = recommendations.isEmpty()
                     }
                 } catch (error: IllegalStateException) {
                     logError(error)
@@ -261,7 +266,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 "tv_no_focus_tag"
             searchAutofitResults.setRecycledViewPool(SearchAdapter.sharedPool)
             searchAutofitResults.adapter = adapter
-            searchLoadingBar.alpha = 0f
         }
 
         binding.voiceSearch.setOnClickListener { searchView ->
@@ -469,7 +473,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     if (isSearchSuggestionsEnabled) {
                         searchViewModel.fetchSuggestions(newText)
                     }
-                    if (newText.trim().length >= 2) {
+                    if (newText.trim().isNotEmpty()) {
                         val requested = newText.trim()
                         searchDebounceJob?.cancel()
                         searchDebounceJob = viewLifecycleOwner.lifecycleScope.launch {

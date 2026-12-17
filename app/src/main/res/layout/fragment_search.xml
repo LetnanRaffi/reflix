@@ -180,6 +180,16 @@
             android:textSize="20sp"
             android:textStyle="bold" />
 
+        <TextView
+            android:id="@+id/search_recommendations_empty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:padding="24dp"
+            android:text="Belum ada rekomendasi. Cari judul yang kamu suka."
+            android:textColor="@color/white"
+            android:visibility="gone" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/search_recommendations_recycler"
             android:layout_width="match_parent"

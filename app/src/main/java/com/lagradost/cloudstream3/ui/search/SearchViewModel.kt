@@ -79,12 +79,11 @@ class SearchViewModel : ViewModel() {
     fun searchAndCancel(
         query: String,
         providersActive: Set<String> = setOf(),
-        ignoreSettings: Boolean = false,
         isQuickSearch: Boolean = false,
     ) {
         currentSearchIndex++
         onGoingSearch?.cancel()
-        onGoingSearch = search(query, providersActive, ignoreSettings, isQuickSearch)
+        onGoingSearch = search(query, providersActive, isQuickSearch)
     }
 
     fun updateHistory() = ioSafe {
@@ -203,13 +202,12 @@ class SearchViewModel : ViewModel() {
     private fun search(
         query: String,
         providersActive: Set<String>,
-        ignoreSettings: Boolean = false,
         isQuickSearch: Boolean = false,
     ) =
         viewModelScope.launchSafe {
             try {
             val currentIndex = currentSearchIndex
-            if (query.length <= 1) {
+            if (query.isBlank()) {
                 clearSearch()
                 return@launchSafe
             }
@@ -235,12 +233,13 @@ class SearchViewModel : ViewModel() {
             lastQuery = query
 
             withContext(Dispatchers.IO) { // This interrupts UI otherwise
-                repos.filter { a ->
+                val activeRepos = repos.filter { a ->
                     (providersActive.isEmpty() || providersActive.contains(a.name)) &&
                         (!isQuickSearch || a.hasQuickSearch)
-                }.amap { a -> // Parallel
+                }
+                val outcomes = activeRepos.amap { a -> // Parallel
                     val search = if (isQuickSearch) a.quickSearch(query) else a.search(query, 1)
-                    if (currentSearchIndex != currentIndex) return@amap
+                    if (currentSearchIndex != currentIndex) return@amap a.name to search
                     if (search is Resource.Success) {
                         val searchValue = search.value
                         expandableSearches[a.name] =
@@ -248,11 +247,24 @@ class SearchViewModel : ViewModel() {
                     }
 
                     _currentSearch.postValue(expandableSearches.toMap())
+                    a.name to search
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
                 _currentSearch.postValue(expandableSearches.toMap())
+                val failures = outcomes.mapNotNull { (_, result) -> result as? Resource.Failure }
+                if (activeRepos.isEmpty()) {
+                    _searchResponse.postValue(Resource.Failure(false, "Tidak ada sumber pencarian yang tersedia untuk pilihan filter ini"))
+                    return@withContext
+                }
+                if (expandableSearches.isEmpty() && failures.size == outcomes.size) {
+                    val reason = failures.firstOrNull()?.errorString
+                    _searchResponse.postValue(
+                        Resource.Failure(true, reason?.let { "Semua sumber pencarian gagal: $it" } ?: "Semua sumber pencarian gagal")
+                    )
+                    return@withContext
+                }
                 val list = bundleSearch(expandableSearches)
 
                 _searchResponse.postValue(Resource.Success(list))

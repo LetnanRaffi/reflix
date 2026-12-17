@@ -125,7 +125,6 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
             ?.map { it.name }?.toSet())?.let { active ->
             searchViewModel.searchAndCancel(
                 query = query,
-                ignoreSettings = false,
                 providersActive = active,
                 isQuickSearch = isQuickSearch
             )
