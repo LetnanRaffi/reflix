@@ -27,6 +27,7 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.updatePadding
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -636,21 +637,32 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Apply status bar inset to the top bar container so it sits below the
         // status bar while the background stays full-bleed black.
         val topBar = view.findViewById<View>(R.id.home_top_bar_container)
-        val statusBarSpacer = view.findViewById<View>(R.id.home_top_status_spacer)
         val homeRecycler = view.findViewById<RecyclerView>(R.id.home_master_recycler)
+        val updateStickyPadding = {
+            if (topBar != null && homeRecycler != null && topBar.height > 0) {
+                val stickyHeight = topBar.height + (12 * resources.displayMetrics.density).toInt()
+                val lm = homeRecycler.layoutManager as? LinearLayoutManager
+                val firstPos = lm?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+                val firstTop = lm?.findViewByPosition(0)?.top ?: Int.MAX_VALUE
+                val atTop = firstPos <= 0 && (firstTop < stickyHeight || homeRecycler.computeVerticalScrollOffset() == 0)
+                if (homeRecycler.paddingTop != stickyHeight) {
+                    homeRecycler.updatePadding(top = stickyHeight)
+                }
+                if (atTop && firstPos != RecyclerView.NO_POSITION && firstTop != stickyHeight) {
+                    lm?.scrollToPositionWithOffset(0, 0)
+                }
+            }
+        }
         topBar?.doOnLayout {
-            val stickyHeight = it.height + (16 * resources.displayMetrics.density).toInt()
-            homeRecycler?.updatePadding(top = stickyHeight)
+            updateStickyPadding()
         }
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             val statusBarHeight = insets.getInsets(
                 androidx.core.view.WindowInsetsCompat.Type.statusBars()
             ).top
             topBar?.updatePadding(top = statusBarHeight)
-            statusBarSpacer?.updatePadding(top = statusBarHeight)
             topBar?.post {
-                val stickyHeight = topBar.height + (16 * resources.displayMetrics.density).toInt()
-                homeRecycler?.updatePadding(top = stickyHeight)
+                updateStickyPadding()
             }
             insets
         }

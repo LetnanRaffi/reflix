@@ -830,18 +830,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
     private fun updateNavHostBottomPadding() {
         val localBinding = binding ?: return
-        val isFloatingNavShown = localBinding.navView.root.isVisible
-        val baseSafeBottom = if (isFloatingNavShown) {
-            resources.getDimensionPixelSize(R.dimen.floating_nav_safe_bottom) + floatingNavBottomInset
-        } else {
-            0
-        }
         val castHolderHeight = if (localBinding.castMiniControllerHolder.isVisible) {
             localBinding.castMiniControllerHolder.height
         } else {
             0
         }
-        localBinding.navHostFragment.updatePadding(bottom = baseSafeBottom + castHolderHeight)
+        localBinding.navHostFragment.updatePadding(bottom = castHolderHeight)
     }
 
     fun navigateToBottomTab(@IdRes destinationId: Int) {

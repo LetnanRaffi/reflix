@@ -1,8 +1,10 @@
 package com.lagradost.cloudstream3.ui.home
 
+import android.graphics.Matrix
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import androidx.core.view.isGone
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.databinding.HomeScrollViewBinding
@@ -30,7 +32,11 @@ class HomeScrollAdapter(
         val binding = if (isLayout(TV or EMULATOR)) {
             HomeScrollViewTvBinding.inflate(inflater, parent, false)
         } else {
-            HomeScrollViewBinding.inflate(inflater, parent, false)
+            HomeScrollViewBinding.inflate(inflater, parent, false).apply {
+                homeScrollPreview.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    (v as? ImageView)?.let { applyTopCropMatrix(it) }
+                }
+            }
         }
 
         return ViewHolderState(binding)
@@ -48,6 +54,24 @@ class HomeScrollAdapter(
         }
     }
 
+    private fun applyTopCropMatrix(imageView: ImageView) {
+        val drawable = imageView.drawable ?: return
+        val viewWidth = imageView.width.toFloat()
+        val viewHeight = imageView.height.toFloat()
+        val dWidth = drawable.intrinsicWidth.toFloat()
+        val dHeight = drawable.intrinsicHeight.toFloat()
+        if (viewWidth <= 0f || viewHeight <= 0f || dWidth <= 0f || dHeight <= 0f) return
+
+        val scale = maxOf(viewWidth / dWidth, viewHeight / dHeight)
+        val dx = (viewWidth - dWidth * scale) * 0.5f
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(dx, 0f)
+        }
+        imageView.scaleType = ImageView.ScaleType.MATRIX
+        imageView.imageMatrix = matrix
+    }
+
     override fun onBindContent(
         holder: ViewHolderState<Any>,
         item: LoadResponse,
@@ -55,16 +79,18 @@ class HomeScrollAdapter(
     ) {
         val binding = holder.view
 
-        val posterUrl = item.backgroundPosterUrl ?: item.posterUrl
-
         when (binding) {
             is HomeScrollViewBinding -> {
+                val posterUrl = item.posterUrl ?: item.backgroundPosterUrl
                 binding.root.setOnClickListener { view ->
                     callback.invoke(view ?: return@setOnClickListener, position, item)
                 }
                 binding.homeScrollPreview.loadImage(posterUrl, builder = {
                     listener(
                         onSuccess = { _, _ ->
+                            binding.homeScrollPreview.post {
+                                applyTopCropMatrix(binding.homeScrollPreview)
+                            }
                             onImageLoaded?.invoke()
                         },
                         onError = { _, _ ->
@@ -88,6 +114,7 @@ class HomeScrollAdapter(
             }
 
             is HomeScrollViewTvBinding -> {
+                val posterUrl = item.backgroundPosterUrl ?: item.posterUrl
                 binding.homeScrollPreview.isFocusable = false
                 binding.homeScrollPreview.setOnClickListener { view ->
                     callback.invoke(view ?: return@setOnClickListener, position, item)

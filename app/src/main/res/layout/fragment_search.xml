@@ -133,6 +133,7 @@
         android:paddingStart="8dp"
         android:paddingTop="5dp"
         android:paddingEnd="8dp"
+        android:paddingBottom="104dp"
         android:visibility="gone"
         app:spanCount="3"
         tools:listitem="@layout/search_result_grid" />
@@ -195,7 +196,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingBottom="24dp"
+            android:paddingBottom="104dp"
             tools:listitem="@layout/search_recommendation_item" />
     </LinearLayout>
     </LinearLayout>

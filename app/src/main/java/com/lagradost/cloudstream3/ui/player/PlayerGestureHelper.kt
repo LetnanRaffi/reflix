@@ -174,7 +174,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
     /** Double-tap / tap state */
 
     /** Whether double-tapping left/right seeks backward/forward. */
-    var doubleTapEnabled: Boolean = false
+    var doubleTapEnabled: Boolean = true
 
     /** Whether double-tapping the center of the screen pauses (left/right still seeks if [doubleTapEnabled]). */
     var doubleTapPauseEnabled: Boolean = false
@@ -187,6 +187,14 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
 
     /** Number of consecutive taps in the current double-tap window. */
     private var tapCount = 0
+
+    /** Stacking indicator state for consecutive double-tap seeks. */
+    private var accumulatedSeekSeconds: Long = 0L
+    private var lastSeekDirection: Int = 0
+    private var seekStackToken: Int = 0
+    private var seekPrevCenterMenuGone: Boolean = false
+    private var seekPrevVideoHolderVisible: Boolean = true
+    private var seekModifiedVisibility: Boolean = false
 
     /** System time of the most-recent touch end.  Updated by callers at the end of every ACTION_UP. */
     var lastTouchEndTime: Long = 0L
@@ -220,7 +228,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
             swipeHorizontalEnabled = sm.getBoolean(context.getString(R.string.swipe_enabled_key), true)
             extraBrightnessEnabled = sm.getBoolean(context.getString(R.string.extra_brightness_key), false)
             speedupEnabled = sm.getBoolean(context.getString(R.string.speedup_key), false)
-            doubleTapEnabled = sm.getBoolean(context.getString(R.string.double_tap_enabled_key), false)
+            doubleTapEnabled = sm.getBoolean(context.getString(R.string.double_tap_enabled_key), true)
             doubleTapPauseEnabled = sm.getBoolean(context.getString(R.string.double_tap_pause_enabled_key), false)
             fastForwardTime = sm.getInt(context.getString(R.string.double_tap_seek_time_key), 10).toLong() * 1000L
         } catch (_: Exception) {
@@ -886,12 +894,21 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
             val rewText = playerView.exoRewText
             val wasShowing = playerView.callbacks?.isUIShowing() ?: false
 
-            // Only expose the parent chain when controls are currently hidden.
-            val prevCenterMenuGone = playerView.playerCenterMenu?.isGone ?: false
-            val prevVideoHolderVisible = playerView.playerVideoHolder?.isVisible ?: true
-            if (!wasShowing) {
+            val stepSeconds = (fastForwardTime / 1000L).coerceAtLeast(1L)
+            accumulatedSeekSeconds = if (lastSeekDirection == -1) accumulatedSeekSeconds + stepSeconds else stepSeconds
+            lastSeekDirection = -1
+            val currentToken = ++seekStackToken
+
+            if (!seekModifiedVisibility && !wasShowing) {
+                seekPrevCenterMenuGone = playerView.playerCenterMenu?.isGone ?: false
+                seekPrevVideoHolderVisible = playerView.playerVideoHolder?.isVisible ?: true
+                seekModifiedVisibility = true
                 playerView.playerCenterMenu?.isGone = false
                 playerView.playerVideoHolder?.isVisible = true
+            }
+            // Clear opposite side alpha if user switched direction mid-animation.
+            if (!wasShowing) {
+                playerView.playerFfwdHolder?.alpha = 0f
             }
             // Always clear any stale fillAfter alpha so the button is visible during animation.
             rewHolder.alpha = 1f
@@ -903,18 +920,22 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 override fun onAnimationRepeat(animation: Animation?) {}
                 override fun onAnimationEnd(animation: Animation?) {
                     rewText?.post {
+                        if (currentToken != seekStackToken) return@post
+                        accumulatedSeekSeconds = 0L
+                        lastSeekDirection = 0
                         resetRewindText()
                         // Restore parent chain only if we changed it and controls are still hidden.
-                        if (!wasShowing && !(playerView.callbacks?.isUIShowing() ?: false)) {
-                            playerView.playerCenterMenu?.isGone = prevCenterMenuGone
-                            playerView.playerVideoHolder?.isVisible = prevVideoHolderVisible
+                        if (seekModifiedVisibility && !(playerView.callbacks?.isUIShowing() ?: false)) {
+                            playerView.playerCenterMenu?.isGone = seekPrevCenterMenuGone
+                            playerView.playerVideoHolder?.isVisible = seekPrevVideoHolderVisible
                             rewHolder.alpha = 0f
                         }
+                        seekModifiedVisibility = false
                     }
                 }
             })
             rewText?.startAnimation(goLeft)
-            rewText?.text = context.getString(R.string.rew_text_format).format(fastForwardTime / 1000)
+            rewText?.text = context.getString(R.string.rew_text_format).format(accumulatedSeekSeconds)
             playerView.player.seekTime(-fastForwardTime)
         } catch (e: Exception) { logError(e) }
     }
@@ -927,11 +948,20 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
             val ffwdText = playerView.exoFfwdText
             val wasShowing = playerView.callbacks?.isUIShowing() ?: false
 
-            val prevCenterMenuGone = playerView.playerCenterMenu?.isGone ?: false
-            val prevVideoHolderVisible = playerView.playerVideoHolder?.isVisible ?: true
-            if (!wasShowing) {
+            val stepSeconds = (fastForwardTime / 1000L).coerceAtLeast(1L)
+            accumulatedSeekSeconds = if (lastSeekDirection == 1) accumulatedSeekSeconds + stepSeconds else stepSeconds
+            lastSeekDirection = 1
+            val currentToken = ++seekStackToken
+
+            if (!seekModifiedVisibility && !wasShowing) {
+                seekPrevCenterMenuGone = playerView.playerCenterMenu?.isGone ?: false
+                seekPrevVideoHolderVisible = playerView.playerVideoHolder?.isVisible ?: true
+                seekModifiedVisibility = true
                 playerView.playerCenterMenu?.isGone = false
                 playerView.playerVideoHolder?.isVisible = true
+            }
+            if (!wasShowing) {
+                playerView.playerRewHolder?.alpha = 0f
             }
             // Always clear any stale fillAfter alpha so the button is visible during animation.
             ffwdHolder.alpha = 1f
@@ -943,17 +973,21 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
                 override fun onAnimationRepeat(animation: Animation?) {}
                 override fun onAnimationEnd(animation: Animation?) {
                     ffwdText?.post {
+                        if (currentToken != seekStackToken) return@post
+                        accumulatedSeekSeconds = 0L
+                        lastSeekDirection = 0
                         resetFastForwardText()
-                        if (!wasShowing && !(playerView.callbacks?.isUIShowing() ?: false)) {
-                            playerView.playerCenterMenu?.isGone = prevCenterMenuGone
-                            playerView.playerVideoHolder?.isVisible = prevVideoHolderVisible
+                        if (seekModifiedVisibility && !(playerView.callbacks?.isUIShowing() ?: false)) {
+                            playerView.playerCenterMenu?.isGone = seekPrevCenterMenuGone
+                            playerView.playerVideoHolder?.isVisible = seekPrevVideoHolderVisible
                             ffwdHolder.alpha = 0f
                         }
+                        seekModifiedVisibility = false
                     }
                 }
             })
             ffwdText?.startAnimation(goRight)
-            ffwdText?.text = context.getString(R.string.ffw_text_format).format(fastForwardTime / 1000)
+            ffwdText?.text = context.getString(R.string.ffw_text_format).format(accumulatedSeekSeconds)
             playerView.player.seekTime(fastForwardTime)
         } catch (e: Exception) { logError(e) }
     }
@@ -974,7 +1008,7 @@ class PlayerGestureHelper(private val playerView: PlayerView) {
      */
     fun onTapDetected(x: Float, viewWidth: Int, isLocked: Boolean, onSingleTap: () -> Unit): Boolean {
         val anyDoubleTap = doubleTapEnabled || doubleTapPauseEnabled
-        if (!anyDoubleTap) {
+        if (!anyDoubleTap || isLocked) {
             onSingleTap()
             return false
         }

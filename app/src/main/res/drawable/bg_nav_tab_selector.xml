@@ -7,12 +7,5 @@
             <corners android:radius="999dp" />
         </shape>
     </item>
-    <item>
-        <selector>
-            <item
-                android:drawable="@drawable/bg_nav_pill_active"
-                android:state_selected="true" />
-            <item android:drawable="@android:color/transparent" />
-        </selector>
-    </item>
+    <item android:drawable="@android:color/transparent" />
 </ripple>

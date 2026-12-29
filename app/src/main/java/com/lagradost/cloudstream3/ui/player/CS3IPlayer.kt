@@ -922,8 +922,14 @@ class CS3IPlayer : IPlayer {
 
     override fun seekTo(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
-            updatedTime(time, source)
-            exoPlayer?.seekTo(time)
+            val maxDuration = exoPlayer?.duration ?: TIME_UNSET
+            val clampedTime = if (maxDuration != TIME_UNSET && maxDuration > 0L) {
+                time.coerceIn(0L, maxDuration)
+            } else {
+                time.coerceAtLeast(0L)
+            }
+            updatedTime(clampedTime, source)
+            exoPlayer?.seekTo(clampedTime)
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
         }
@@ -931,8 +937,14 @@ class CS3IPlayer : IPlayer {
 
     private fun ExoPlayer.seekTime(time: Long, source: PlayerEventSource) {
         if (isMediaSeekable) {
-            updatedTime(currentPosition + time, source)
-            seekTo(currentPosition + time)
+            val rawTarget = currentPosition + time
+            val clampedTarget = if (duration != TIME_UNSET && duration > 0L) {
+                rawTarget.coerceIn(0L, duration)
+            } else {
+                rawTarget.coerceAtLeast(0L)
+            }
+            updatedTime(clampedTarget, source)
+            seekTo(clampedTarget)
         } else {
             Log.i(TAG, "Media is not seekable, we can not seek to $time")
         }
