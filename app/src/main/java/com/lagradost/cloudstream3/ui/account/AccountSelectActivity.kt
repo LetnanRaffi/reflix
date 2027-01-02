@@ -221,10 +221,6 @@ class AccountSelectActivity : FragmentActivity(), BiometricCallback {
     @SuppressLint("UnsafeIntentLaunch")
     private fun navigateToMainActivity() {
         hasLoggedIn = true
-        // Remember that a profile session was started so the opener is first-launch only.
-        PreferenceManager.getDefaultSharedPreferences(this).edit {
-            putBoolean(getString(R.string.skip_startup_account_select_key), true)
-        }
         // Create a clean Intent for MainActivity — do NOT reuse the original launcher
         // Intent because it carries action=MAIN + category=LAUNCHER which can cause
         // SecurityException when targeting a non-exported Activity (exported="false").

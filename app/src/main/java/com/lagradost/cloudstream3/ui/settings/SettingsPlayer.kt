@@ -121,10 +121,10 @@ class SettingsPlayer : BasePreferenceFragmentCompat() {
             val prefNames = resources.getStringArray(R.array.title_info_pref_names)
             val keys = resources.getStringArray(R.array.title_info_pref_values)
 
-            // Player defaults
+            // Player defaults: playerInfo { sourceName: false, resolution: false, mediaInfo: false }
             val playerDefaults = mapOf(
-                ctx.getString(R.string.show_name_key) to true,
-                ctx.getString(R.string.show_resolution_key) to true,
+                ctx.getString(R.string.show_name_key) to false,
+                ctx.getString(R.string.show_resolution_key) to false,
                 ctx.getString(R.string.show_media_info_key) to false
             )
 

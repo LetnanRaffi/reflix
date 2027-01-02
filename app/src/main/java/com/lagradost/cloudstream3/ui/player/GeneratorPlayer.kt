@@ -2202,9 +2202,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         context?.let { ctx ->
             val settingsManager = PreferenceManager.getDefaultSharedPreferences(ctx)
-            showName = settingsManager.getBoolean(ctx.getString(R.string.show_name_key), true)
+            showName = settingsManager.getBoolean(ctx.getString(R.string.show_name_key), false)
             showResolution =
-                settingsManager.getBoolean(ctx.getString(R.string.show_resolution_key), true)
+                settingsManager.getBoolean(ctx.getString(R.string.show_resolution_key), false)
             showMediaInfo =
                 settingsManager.getBoolean(ctx.getString(R.string.show_media_info_key), false)
             limitTitle = settingsManager.getInt(ctx.getString(R.string.prefer_title_limit_key), 0)

@@ -413,12 +413,15 @@ class HomeParentItemAdapterPreview(
         }
 
         private val toggleList = listOf<Pair<Chip, WatchType>>(
-            Pair(itemView.findViewById(R.id.home_type_watching_btt), WatchType.WATCHING),
             Pair(itemView.findViewById(R.id.home_type_completed_btt), WatchType.COMPLETED),
-            Pair(itemView.findViewById(R.id.home_type_dropped_btt), WatchType.DROPPED),
-            Pair(itemView.findViewById(R.id.home_type_on_hold_btt), WatchType.ONHOLD),
             Pair(itemView.findViewById(R.id.home_plan_to_watch_btt), WatchType.PLANTOWATCH),
         )
+
+        init {
+            itemView.findViewById<View>(R.id.home_type_watching_btt)?.isGone = true
+            itemView.findViewById<View>(R.id.home_type_dropped_btt)?.isGone = true
+            itemView.findViewById<View>(R.id.home_type_on_hold_btt)?.isGone = true
+        }
 
         private val toggleListHolder: ChipGroup? = itemView.findViewById(R.id.home_type_holder)
 

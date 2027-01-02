@@ -965,7 +965,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }
 
         homeViewModel.reloadStored()
-        homeViewModel.loadAndCancel(DataStoreHelper.currentHomePage ?: allSourcesApi.name, false)
+        homeViewModel.loadAndCancel(
+            DataStoreHelper.currentHomePage ?: com.lagradost.cloudstream3.utils.ReflixSeedHelper.DEFAULT_HOME_SOURCE,
+            false
+        )
         //loadHomePage(false)
 
         // nice profile pic on homepage

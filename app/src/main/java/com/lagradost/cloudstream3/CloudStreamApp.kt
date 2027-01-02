@@ -76,6 +76,9 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         // Apply the Cloudflare DoH default before MainActivity builds the HTTP clients.
         ReflixSeedHelper.ensureCloudflareDns(this)
         ReflixSeedHelper.ensureDefaultProfiles(this)
+        ReflixSeedHelper.ensureDefaultAccountSettings(this)
+        ReflixSeedHelper.ensureDefaultHomeConfig(this)
+        ReflixSeedHelper.ensureWatchStateMigration(this)
         ReflixSeedHelper.ensureDefaultPlayerSettings(this)
 
         // If we want to initialize Coil as early as possible, maybe when

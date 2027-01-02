@@ -738,21 +738,47 @@ object DataStoreHelper {
 
     fun setResultWatchState(id: Int?, status: Int) {
         if (id == null) return
-        if (status == WatchType.NONE.internalId) {
+        val normalized = WatchType.normalizeLegacyId(status)
+        if (normalized == WatchType.NONE) {
             deleteBookmarkedData(id)
         } else {
-            setKey("$currentAccount/$RESULT_WATCH_STATE", id.toString(), status)
+            setKey("$currentAccount/$RESULT_WATCH_STATE", id.toString(), normalized.internalId)
         }
     }
 
     fun getResultWatchState(id: Int): WatchType {
-        return WatchType.fromInternalId(
+        return WatchType.normalizeLegacyId(
             getKey<Int>(
                 "$currentAccount/$RESULT_WATCH_STATE",
                 id.toString(),
                 null
             )
         )
+    }
+
+    fun isInMyList(id: Int): Boolean = getResultWatchState(id).isInMyList
+
+    fun isCompleted(id: Int): Boolean = getResultWatchState(id).isCompleted
+
+    fun hasContinueWatchingProgress(id: Int): Boolean {
+        val pos = getViewPos(id) ?: return false
+        return pos.duration > 0 && pos.position > 0
+    }
+
+    /**
+     * Normalize legacy watch states (WATCHING=0, ONHOLD=2 -> PLANTOWATCH; DROPPED=3 -> NONE)
+     * across stored items so upgraded installs use the simplified My List / Completed model.
+     */
+    fun migrateLegacyWatchStates() {
+        val ids = getAllWatchStateIds() ?: return
+        for (id in ids) {
+            val raw = getKey<Int>("$currentAccount/$RESULT_WATCH_STATE", id.toString(), null)
+                ?: continue
+            val normalized = WatchType.normalizeLegacyId(raw)
+            if (raw != normalized.internalId) {
+                setResultWatchState(id, normalized.internalId)
+            }
+        }
     }
 
     fun getResultSeason(id: Int): Int? {
