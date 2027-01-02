@@ -1,11 +1,13 @@
 package com.lagradost.cloudstream3.ui.home
 
 import android.graphics.Matrix
+import android.graphics.drawable.BitmapDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.core.view.isGone
+import androidx.palette.graphics.Palette
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.databinding.HomeScrollViewBinding
 import com.lagradost.cloudstream3.databinding.HomeScrollViewTvBinding
@@ -22,6 +24,7 @@ import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 class HomeScrollAdapter(
     val callback: ((View, Int, LoadResponse) -> Unit),
     val onImageLoaded: (() -> Unit)? = null,
+    val onPaletteColor: ((Int) -> Unit)? = null,
 ) : NoStateAdapter<LoadResponse>(diffCallback = BaseDiffCallback(itemSame = { a, b ->
     a.uniqueUrl == b.uniqueUrl && a.name == b.name
 })) {
@@ -87,9 +90,19 @@ class HomeScrollAdapter(
                 }
                 binding.homeScrollPreview.loadImage(posterUrl, builder = {
                     listener(
-                        onSuccess = { _, _ ->
+                        onSuccess = { _, result ->
                             binding.homeScrollPreview.post {
                                 applyTopCropMatrix(binding.homeScrollPreview)
+                            }
+                            (result.drawable as? BitmapDrawable)?.bitmap?.let { bmp ->
+                                Palette.from(bmp).generate { palette ->
+                                    val moodColor = palette?.getDarkVibrantColor(0)
+                                        ?.takeIf { it != 0 }
+                                        ?: palette?.getDominantColor(0)?.takeIf { it != 0 }
+                                    if (moodColor != null) {
+                                        onPaletteColor?.invoke(moodColor)
+                                    }
+                                }
                             }
                             onImageLoaded?.invoke()
                         },
@@ -111,6 +124,10 @@ class HomeScrollAdapter(
                     titleView = binding.homeScrollPreviewTitle,
                     logoView = binding.homePreviewLogo
                 )
+                // Avoid duplicate text title when the hero poster artwork already carries title art.
+                if (item.logoUrl.isNullOrBlank() && !item.posterUrl.isNullOrBlank()) {
+                    binding.homeScrollPreviewTitle.isGone = true
+                }
             }
 
             is HomeScrollViewTvBinding -> {

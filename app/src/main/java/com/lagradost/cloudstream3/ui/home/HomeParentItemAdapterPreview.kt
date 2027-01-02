@@ -146,6 +146,16 @@ class HomeParentItemAdapterPreview(
             bannerShimmer?.isGone = true
             previewViewpager.isVisible = true
             previewViewpagerText.isVisible = true
+        }, onPaletteColor = { moodColor ->
+            val ambientView = itemView.rootView.findViewById<View>(R.id.home_ambient_gradient)
+            ambientView?.let { target ->
+                val topColor = androidx.core.graphics.ColorUtils.setAlphaComponent(moodColor, 0xD8)
+                val midColor = androidx.core.graphics.ColorUtils.setAlphaComponent(moodColor, 0x55)
+                target.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(topColor, midColor, android.graphics.Color.BLACK)
+                )
+            }
         })
 
         private val bookmarkAdapter = HomeChildItemAdapter(

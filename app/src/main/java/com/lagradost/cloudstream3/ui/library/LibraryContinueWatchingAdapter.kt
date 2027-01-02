@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.ui.library
 
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -51,6 +52,7 @@ class LibraryContinueWatchingAdapter(
         } else 0
         binding.continueProgress.max = 1000
         binding.continueProgress.progress = progress
+        binding.continueCompletedBadge.isVisible = progress >= 900
 
         binding.root.setOnClickListener { onPlay(item) }
         binding.continuePlay.setOnClickListener { onPlay(item) }

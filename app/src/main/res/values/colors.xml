@@ -36,9 +36,9 @@
     <!-- Reflix Design Tokens -->
     <color name="bg_primary">#000000</color>
     <color name="bg_surface">#141414</color>
-    <color name="bg_glass_nav">#A6161616</color>
+    <color name="bg_glass_nav">#EB181818</color>
     <color name="bg_pill_active">#33FFFFFF</color>
-    <color name="nav_pill_stroke">#38FFFFFF</color>
+    <color name="nav_pill_stroke">#4DFFFFFF</color>
     <color name="nav_inactive_gray">#999999</color>
     <color name="bg_profile_edit">#262A34</color>
     <color name="accent_reflix_red">#E50914</color>

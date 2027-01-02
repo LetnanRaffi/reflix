@@ -124,45 +124,7 @@
                     app:tint="#FFFFFF" />
             </LinearLayout>
 
-            <!-- Downloads shortcut -->
-            <LinearLayout
-                android:id="@+id/my_reflix_my_list_section"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:orientation="vertical">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingBottom="10dp"
-                    android:text="@string/my_list"
-                    android:textColor="#FFFFFF"
-                    android:textSize="19sp"
-                    android:textStyle="bold" />
-
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/my_reflix_my_list_recycler"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:clipToPadding="false"
-                    android:minHeight="1dp"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="16dp"
-                    app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
-
-                <TextView
-                    android:id="@+id/my_reflix_empty_list"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingHorizontal="16dp"
-                    android:paddingBottom="4dp"
-                    android:text="Belum ada film di My List"
-                    android:textColor="#888888"
-                    android:visibility="gone" />
-            </LinearLayout>
-
+            <!-- 2. Unduhan -->
             <androidx.cardview.widget.CardView
                 android:id="@+id/my_reflix_downloads_card"
                 android:layout_width="match_parent"
@@ -208,7 +170,7 @@
                 </LinearLayout>
             </androidx.cardview.widget.CardView>
 
-            <!-- Continue Watching -->
+            <!-- 3. Lanjutkan Menonton -->
             <LinearLayout
                 android:id="@+id/library_watch_holder"
                 android:layout_width="match_parent"
@@ -240,6 +202,45 @@
                     android:paddingHorizontal="16dp"
                     app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
                     tools:listitem="@layout/item_my_reflix_continue_watching" />
+            </LinearLayout>
+
+            <!-- 4. Daftar & Riwayat -->
+            <LinearLayout
+                android:id="@+id/my_reflix_my_list_section"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="24dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="16dp"
+                    android:paddingBottom="10dp"
+                    android:text="@string/my_list"
+                    android:textColor="#FFFFFF"
+                    android:textSize="19sp"
+                    android:textStyle="bold" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/my_reflix_my_list_recycler"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:minHeight="1dp"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="16dp"
+                    app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager" />
+
+                <TextView
+                    android:id="@+id/my_reflix_empty_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="16dp"
+                    android:paddingBottom="4dp"
+                    android:text="Belum ada judul di My List. Tambahkan film atau serial favoritmu."
+                    android:textColor="#888888"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <com.google.android.material.tabs.TabLayout
@@ -316,7 +317,7 @@
         android:id="@+id/gridview"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="48dp"
+        android:layout_marginBottom="@dimen/floating_nav_safe_bottom"
         android:clipToPadding="false"
         android:gravity="center"
         android:horizontalSpacing="10dp"
@@ -330,7 +331,7 @@
         android:id="@+id/library_loading_overlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="48dp"
+        android:layout_marginBottom="@dimen/floating_nav_safe_bottom"
         android:background="#000000"
         android:visibility="gone">
 
@@ -347,7 +348,7 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginBottom="48dp">
+        android:layout_marginBottom="@dimen/floating_nav_safe_bottom">
 
         <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
             android:id="@+id/library_random"

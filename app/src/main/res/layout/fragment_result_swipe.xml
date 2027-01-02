@@ -8,7 +8,7 @@
 
     <FrameLayout
             android:id="@+id/result_top_bar"
-            android:background="?attr/primaryGrayBackground"
+            android:background="@android:color/transparent"
             android:paddingStart="@dimen/result_padding"
             android:paddingEnd="@dimen/result_padding"
             android:layout_width="match_parent"
@@ -151,6 +151,7 @@
                     android:nextFocusRight="@id/result_recommendations_btt"
 
                     android:id="@+id/result_search"
+                    android:visibility="gone"
                     android:layout_width="30dp"
                     android:layout_height="30dp"
                     android:layout_margin="5dp"
@@ -161,6 +162,21 @@
                     android:layout_gravity="end|center_vertical"
                     android:contentDescription="@string/result_open_in_browser"
                     app:tint="?attr/textColor" />
+
+            <ImageView
+                    android:id="@+id/result_overflow"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_margin="5dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:contentDescription="@string/home_more_info"
+                    android:elevation="10dp"
+                    android:focusable="true"
+                    android:padding="3dp"
+                    android:src="@drawable/ic_baseline_more_vert_24"
+                    app:tint="?attr/white" />
             <ImageView
                     tools:visibility="visible"
                     android:visibility="gone"

@@ -768,7 +768,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
 
             playerPausePlayHolderHolder.isGone =
                 isGone || currentPlayerStatus == CSPlayerLoading.IsBuffering
-            playerTopHolder.isGone = isGone
+            // Keep top holder visible when locked+showing so the subtle unlock button stays reachable.
+            playerTopHolder.isGone = !isShowing
             val showPlayerEpisodes = !isGone && isThereEpisodes()
             playerEpisodesButtonRoot.isVisible = showPlayerEpisodes
             playerEpisodesButton.isVisible = showPlayerEpisodes
@@ -780,6 +781,7 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
             playerGoBackHolder.isGone = isGone
             playerSourcesBtt.isGone = isGone
             shadowOverlay.isGone = isGone
+            playerSkipEpisode.isGone = isGone || !isThereEpisodes()
             playerSkipEpisode.isClickable = !isGone
         }
     }
@@ -787,6 +789,8 @@ open class FullScreenPlayer : AbstractPlayerFragment<FragmentPlayerBinding>(
     private fun updateLockUI() {
         playerBinding?.apply {
             playerLock.setIconResource(if (isLocked) R.drawable.video_locked else R.drawable.video_unlocked)
+            playerLock.alpha = if (isLocked) 0.65f else 1f
+            playerLock.text = if (isLocked) "" else getString(R.string.video_lock)
             val color = if (isLocked) context?.colorFromAttribute(R.attr.colorPrimary)
             else Color.WHITE
             if (color != null) {

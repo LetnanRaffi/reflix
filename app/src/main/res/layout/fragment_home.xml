@@ -306,11 +306,11 @@
             android:layout_height="wrap_content"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:fadingEdgeLength="24dp"
+            android:fadingEdgeLength="12dp"
             android:overScrollMode="never"
             android:paddingStart="16dp"
             android:paddingTop="4dp"
-            android:paddingEnd="28dp"
+            android:paddingEnd="20dp"
             android:paddingBottom="10dp"
             android:requiresFadingEdge="horizontal"
             android:scrollbars="none">

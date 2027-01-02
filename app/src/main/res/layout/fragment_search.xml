@@ -144,10 +144,12 @@
         android:layout_height="match_parent"
 
         android:background="?attr/primaryBlackBackground"
+        android:clipToPadding="false"
         android:descendantFocusability="afterDescendants"
 
         android:nextFocusLeft="@id/nav_rail_view"
         android:nextFocusUp="@id/tvtypes_chips"
+        android:paddingBottom="104dp"
         android:visibility="gone"
         tools:listitem="@layout/homepage_parent" />
 
@@ -156,9 +158,11 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="?attr/primaryBlackBackground"
+        android:clipToPadding="false"
         android:descendantFocusability="afterDescendants"
         android:nextFocusLeft="@id/nav_rail_view"
         android:nextFocusUp="@id/tvtypes_chips"
+        android:paddingBottom="104dp"
         android:visibility="gone"
         tools:listitem="@layout/search_history_item" />
 
@@ -207,7 +211,9 @@
         android:layout_height="wrap_content"
         android:layout_gravity="center"
         android:gravity="center"
-        android:padding="24dp"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="24dp"
+        android:paddingBottom="96dp"
         android:textColor="@color/white"
         android:visibility="gone" />
 

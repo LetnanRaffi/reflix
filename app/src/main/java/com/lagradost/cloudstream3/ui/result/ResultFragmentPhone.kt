@@ -595,6 +595,22 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 activity?.popCurrentPage()
             }
 
+            resultOverflow.setOnClickListener { anchor ->
+                val popup = android.widget.PopupMenu(anchor.context, anchor)
+                popup.menu.add(0, 1, 0, getString(R.string.result_open_in_browser))
+                popup.menu.add(0, 2, 1, getString(R.string.title_search))
+                popup.menu.add(0, 3, 2, getString(R.string.result_share))
+                popup.setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        1 -> resultOpenInBrowser.performClick()
+                        2 -> resultSearch.performClick()
+                        3 -> resultShare.performClick()
+                    }
+                    true
+                }
+                popup.show()
+            }
+
             activity?.attachBackPressedCallback(this@ResultFragmentPhone.toString()) {
                 if (resultOverlappingPanels.getSelectedPanel().ordinal == 1) {
                     runDefault()
@@ -938,7 +954,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultInfo.setText(d.metaText)
                     resultNoEpisodes.setText(d.noEpisodesFoundText)
                     resultTitle.setText(d.titleText)
-                    resultMetaSite.setText(d.apiName)
+                    resultMetaSite.isVisible = false
                     resultProviderBadge.text = d.apiName.asStringNull(context)
                     resultProviderBadge.isVisible = !d.apiName.asStringNull(context).isNullOrBlank()
                     resultMetaType.setText(d.typeText)
@@ -1050,6 +1066,21 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         }
                         resultBinding?.resultWebButton?.setOnClickListener {
                             resultOpenInBrowser.performClick()
+                        }
+                        resultBinding?.resultPreviewPlayOverlay?.setOnClickListener {
+                            if (resultBinding?.resultPlayMovie?.isVisible == true) {
+                                resultBinding?.resultPlayMovie?.performClick()
+                            } else {
+                                resultBinding?.resultResumeSeriesButton?.performClick()
+                            }
+                        }
+                        var previewMuted = true
+                        resultBinding?.resultPreviewMuteToggle?.setOnClickListener { toggleView ->
+                            previewMuted = !previewMuted
+                            (toggleView as? android.widget.ImageView)?.setImageResource(
+                                if (previewMuted) R.drawable.ic_baseline_volume_off_24
+                                else R.drawable.ic_baseline_volume_up_24
+                            )
                         }
                         resultBinding?.resultStatusButton?.setOnClickListener {
                             resultBookmarkFab.performClick()
