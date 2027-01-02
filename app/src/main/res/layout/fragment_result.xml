@@ -329,10 +329,10 @@
                                 android:background="@drawable/bg_squircle_chip"
                                 android:backgroundTint="#99000000"
                                 android:clickable="true"
-                                android:contentDescription="@string/mute"
+                                android:contentDescription="Mute"
                                 android:focusable="true"
                                 android:padding="7dp"
-                                android:src="@drawable/ic_baseline_volume_off_24"
+                                android:src="@drawable/ic_baseline_volume_mute_24"
                                 app:tint="#FFFFFF" />
 
                             <ImageView
@@ -828,7 +828,7 @@
                                     android:textAllCaps="false"
                                     android:textColor="#FFFFFF"
                                     android:textSize="12sp"
-                                    app:icon="@drawable/ic_baseline_thumb_up_off_alt_24"
+                                    app:icon="@drawable/ic_baseline_thumb_up_24"
                                     app:iconGravity="top"
                                     app:iconPadding="4dp"
                                     app:iconTint="#FFFFFF" />

@@ -94,7 +94,7 @@ class HomeScrollAdapter(
                             binding.homeScrollPreview.post {
                                 applyTopCropMatrix(binding.homeScrollPreview)
                             }
-                            (result.drawable as? BitmapDrawable)?.bitmap?.let { bmp ->
+                            (binding.homeScrollPreview.drawable as? BitmapDrawable)?.bitmap?.let { bmp ->
                                 Palette.from(bmp).generate { palette ->
                                     val moodColor = palette?.getDarkVibrantColor(0)
                                         ?.takeIf { it != 0 }

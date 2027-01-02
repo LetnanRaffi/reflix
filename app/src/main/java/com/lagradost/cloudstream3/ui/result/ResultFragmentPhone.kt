@@ -1078,7 +1078,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                         resultBinding?.resultPreviewMuteToggle?.setOnClickListener { toggleView ->
                             previewMuted = !previewMuted
                             (toggleView as? android.widget.ImageView)?.setImageResource(
-                                if (previewMuted) R.drawable.ic_baseline_volume_off_24
+                                if (previewMuted) R.drawable.ic_baseline_volume_mute_24
                                 else R.drawable.ic_baseline_volume_up_24
                             )
                         }
